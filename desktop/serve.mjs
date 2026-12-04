@@ -12,8 +12,6 @@ createServer(async (req, res) => {
       '/index.html',
       '/knight-viewer.html',
       '/style.css',
-      '/src/knight-preview.css',
-      '/src/pixel-knight-viewer.css',
     ].includes(path) &&
     !/^\/src\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.js$/.test(path)
   ) {

@@ -1087,3 +1087,68 @@ dialog dd {
     padding: 12px;
   }
 }
+/* Character progression is part of the normal world, on desktop and mobile. */
+.progression-dialog {
+  width: min(720px, calc(100vw - 24px));
+  max-height: 85vh;
+  overflow: auto;
+  color: #efe5cf;
+  background: #20282c;
+  border: 1px solid #a58b58;
+  padding: 22px;
+  border-radius: 8px;
+}
+.progression-dialog::backdrop {
+  background: #10151ccc;
+}
+.progression-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+.progression-dialog h2,
+.progression-dialog h3 {
+  color: #f5d89a;
+}
+.progression-dialog p {
+  line-height: 1.7;
+  color: #c9cfc9;
+}
+.progression-dialog button {
+  padding: 9px 13px;
+  margin: 5px;
+  border: 1px solid #a58b58;
+  border-radius: 4px;
+  background: #37413f;
+  color: #fff1ce;
+  cursor: pointer;
+}
+.progression-dialog button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.promotion-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  border-bottom: 1px solid #ffffff20;
+  padding: 12px 0;
+}
+.promotion-row small {
+  grid-column: 1;
+  color: #b6c0bc;
+  line-height: 1.6;
+}
+.promotion-row button {
+  grid-column: 2;
+  grid-row: 1 / 3;
+}
+.progression-dialog details {
+  margin-top: 20px;
+  border-top: 1px solid #a58b58;
+  padding-top: 15px;
+}
+.progression-dialog summary {
+  cursor: pointer;
+}

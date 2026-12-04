@@ -1,3 +1,4 @@
+import { mageJobsData } from './mageJobsData.js';
 import { GROWTH, knightJobsById, knightJobsData } from './knightJobsData.js';
 
 const finite = (value, fallback = 0) => (Number.isFinite(value) ? value : fallback);
@@ -43,7 +44,7 @@ export function computeStats(
   mods = {},
   hpRatio = 1,
 ) {
-  const job = knightJobsData[rank] || knightJobsById[rank] || cadet;
+  const job = knightJobsData[rank] || knightJobsById[rank] || mageJobsData[rank] || cadet;
   const characterLevel = limit(Math.floor(finite(level, 1)), 1, GROWTH.maxLevel);
   const permanent = limit(Math.floor(finite(statLevel)), 0, GROWTH.maxStatLevel);
   const temporary = job === knightJobsData.death ? positive(tempStatLevel) : 0;

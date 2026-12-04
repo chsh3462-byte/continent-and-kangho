@@ -1,4 +1,5 @@
 import { JOBS, MONSTERS, COST, CD, distance, facing, clamp, safeJob } from './Classes.js';
+import { CharacterProgression } from './CharacterProgression.js';
 import { KnightField } from './KnightField.js';
 import { Navigation } from './Navigation.js';
 import { WorldMap } from '../graphics/WorldMap.js';
@@ -50,7 +51,7 @@ export class GameEngine {
     }
     Object.assign(this, cached);
     const job = JOBS[profile.job],
-      level = clamp(Math.floor(Number(save.level) || 1), 1, 999);
+      level = clamp(Math.floor(Number(save.level) || 1), 1, 150);
     const maxHp = job.hp + (level - 1) * 9,
       maxMp = job.mp + (level - 1) * 4;
     this.p = {
@@ -87,7 +88,11 @@ export class GameEngine {
     this.hudTick = 0;
     this.knight = null;
     this.knightVisual = null;
-    this.knightField = this.trial ? new KnightField(this, save.knight) : null;
+    this.progression = ['knight', 'mage'].includes(profile.job)
+      ? new CharacterProgression(profile.job, save.progression, level)
+      : null;
+    this.trial = this.progression; // shared level-cap contract for legacy combat code
+    this.knightField = this.progression ? new KnightField(this, save.combat || save.knight) : null;
     this.view.center(this);
     this.view.draw(this);
     await this.sync.join(this.mapId, this.p);
@@ -105,7 +110,10 @@ export class GameEngine {
       xp,
       gold,
       pots,
-      ...(this.knight ? { knight: this.knight.snapshot() } : {}),
+      version: 2,
+      ...(this.knight
+        ? { combat: this.knight.snapshot(), progression: { ...this.progression.s } }
+        : {}),
     };
   }
   frame(t) {
@@ -435,7 +443,9 @@ export class GameEngine {
     };
     this.drops.push(d);
     this.sync.reward(actorId, {
-      xp: MONSTERS[m.kind].xp,
+      xp: this.progression
+        ? Math.round(MONSTERS[m.kind].xp * (1 + this.p.level * 0.35))
+        : MONSTERS[m.kind].xp,
       kind: m.kind,
       enemyType: m.type || 'normal',
     });
@@ -465,12 +475,12 @@ export class GameEngine {
         if (p.job === 'knight') this.knightVisual = { state: 'revive', at: now() };
       }
     }
-    if (r.xp && (!this.trial || p.level < this.trial.maxTrainingLevel)) {
+    if (r.xp && p.level < (this.trial?.maxTrainingLevel ?? 150)) {
       p.xp += r.xp;
       this.events.log(
         (MONSTERS[r.kind]?.[p.east ? 'east' : 'name'] || '몬스터') + ' 처치 · 경험치 +' + r.xp,
       );
-      while (p.xp >= p.level * 100 && (!this.trial || p.level < this.trial.maxTrainingLevel)) {
+      while (p.xp >= p.level * 100 && p.level < (this.trial?.maxTrainingLevel ?? 150)) {
         p.xp -= p.level * 100;
         p.level++;
         this.trial?.levelTo(p.level, r.enemyType === 'demon' ? '마족' : '필드');
@@ -559,6 +569,7 @@ export class GameEngine {
     for (const m of this.monsters) {
       if (!m.hp) {
         if (t >= m.deadUntil) {
+          this.knightField?.respawnEnemy(m);
           m.hp = m.maxHp || MONSTERS[m.kind].hp;
           m.knightEffects = {};
           m.knightDebuffs = {};
@@ -657,7 +668,7 @@ export class GameEngine {
     }
     if (this.attackUntil > t && p.state === 'idle') p.state = 'attack';
     if (this.knightField) {
-      const paused = !!this.events.trialPaused?.();
+      const paused = !!this.events.progressionPaused?.();
       this.knightField.tick(dt, paused);
       if (paused) {
         this.effects = this.effects.filter((e) => t - e.at < 850);

@@ -787,6 +787,17 @@ export class CharacterAnimator {
       step = Math.round(Math.sin(now / 145 + x * 0.15));
     c.save();
     oval(c, '#303b3955', x, y - 1, 7, 2);
+    if (s.color) {
+      const bob = Math.round(Math.sin(now / 220) * 2);
+      oval(c, '#182b3c', x, y - 12 + bob, 7, 8);
+      oval(c, s.color, x, y - 14 + bob, 5, 6);
+      box(c, '#ffffff', x - 2, y - 17 + bob, 2, 2);
+      box(c, '#eefaff', x + 1, y - 14 + bob, 1, 1);
+      line(c, s.color, x - 7, y - 10 + bob, x - 10, y - 15 + bob);
+      line(c, s.color, x + 7, y - 10 + bob, x + 10, y - 15 + bob);
+      c.restore();
+      return;
+    }
     for (const [side, dy] of [
       [-1, step],
       [1, -step],

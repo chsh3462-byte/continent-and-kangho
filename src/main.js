@@ -1,9 +1,8 @@
 import { PixelGenerator } from './graphics/PixelGenerator.js';
-import { GameEngine } from './core/GameEngine.js?v=calador-2';
+import { GameEngine } from './core/GameEngine.js?v=official-3';
 import { JOBS, EAST, WEST, CD, COST, slotNames } from './core/Classes.js';
 import { FirebaseSync } from './network/FirebaseSync.js';
-import { KnightTrial, RANKS } from './core/KnightTrial.js';
-import { createTrialPanel } from './KnightTrialPanel.js';
+import { createProgressionPanel } from './ProgressionPanel.js';
 import { KnightSprite } from './graphics/KnightSprite.js';
 
 const $ = (id) => document.getElementById(id),
@@ -34,17 +33,14 @@ const store = (key, value) => {
   }
 };
 const saveKey = (p) => 'two-realms.v1.' + p.job + '.' + p.name;
-const trialKey = 'two-realms.knight-trial.v1';
-const trialMode = new URLSearchParams(location.search).get('trial') === 'knight';
-const trialSave = trialMode ? getStored(trialKey) : null;
-const trial = trialMode ? new KnightTrial(trialSave?.progress) : null;
-let trialPanel;
+const legacyUrl = new URL(location.href);
+if (legacyUrl.searchParams.has('trial')) {
+  legacyUrl.searchParams.delete('trial');
+  history.replaceState(null, '', legacyUrl.href);
+}
+let progressionPanel;
 function save() {
   if (engine?.ready && profile) {
-    if (trial) {
-      store(trialKey, { progress: trial.s, character: engine.snapshot() });
-      return;
-    }
     store(saveKey(profile), engine.snapshot());
     store('two-realms.last', profile);
   }
@@ -228,13 +224,11 @@ $('chat-form').onsubmit = (ev) => {
 const sync = new FirebaseSync(
   {
     onStatus(s) {
-      $('mode').textContent = trial
-        ? '전직 시험 월드'
-        : s.online
-          ? '온라인 월드'
-          : s.reason === 'connecting'
-            ? '접속 중'
-            : '로컬 월드';
+      $('mode').textContent = s.online
+        ? '온라인 월드'
+        : s.reason === 'connecting'
+          ? '접속 중'
+          : '로컬 월드';
       $('people').textContent = s.count + '명 접속';
       if (s.reason === 'unavailable' || s.reason === 'disconnected')
         log('연결이 끊겨 로컬 모드로 전환했습니다.');
@@ -245,7 +239,7 @@ const sync = new FirebaseSync(
     onReward: (r) => engine.reward(r),
     onChat: receive,
   },
-  trial ? {} : undefined,
+  undefined,
 );
 function autoUI(v) {
   $('auto').setAttribute('aria-pressed', v);
@@ -254,7 +248,7 @@ function autoUI(v) {
 const inputBlocked = () =>
   $('creator').open ||
   $('guide').open ||
-  trialPanel?.dialog.open ||
+  progressionPanel?.dialog.open ||
   document.activeElement === $('chat-input');
 const engine = new GameEngine($('world'), $('labels'), art, sync, {
   hud,
@@ -264,10 +258,9 @@ const engine = new GameEngine($('world'), $('labels'), art, sync, {
   auto: autoUI,
   sound: tone,
   inputBlocked,
-  trialPaused: () => trialPanel?.dialog.open,
-  previewActive: () => trialPanel?.previewActive(),
+  progressionPaused: () => progressionPanel?.dialog.open,
 });
-engine.trial = trial;
+
 let shownLoadout;
 let shownPortrait;
 function characterPortrait(job, rank = 'knight', phase = 1) {
@@ -283,11 +276,7 @@ function prepareHud(p) {
   $('char-name').textContent = p.name;
   $('job-name').textContent = JOBS[p.job].name;
   $('resource').textContent = p.east ? '내공' : 'MP';
-  $('realm').textContent = trial
-    ? '서양 대륙 · 칼라도르'
-    : p.east
-      ? '동방 대륙 · 천하 중원'
-      : '서양 대륙 · 아르카디아';
+  $('realm').textContent = p.east ? '동방 대륙 · 천하 중원' : '서양 대륙 · 칼라도르';
   $('map-name').textContent = p.east ? '청죽골 산문' : '은빛 성채 앞마당';
   shownPortrait = [p.job, engine.knight?.rank || 'knight', engine.knight?.phase || 1].join('/');
   drawTo($('portrait'), characterPortrait(p.job, engine.knight?.rank, engine.knight?.phase));
@@ -351,9 +340,9 @@ function hud() {
     drawTo($('portrait'), characterPortrait(p.job, engine.knight?.rank, engine.knight?.phase));
   }
   if (shownLoadout !== engine.knight?.loadout) prepareHud(profile);
-  if (trial) {
-    $('job-name').textContent = RANKS[trial.s.rank].name;
-    $('resource').textContent = engine.knight?.resourceLabel || trial.resource;
+  if (engine.progression) {
+    $('job-name').textContent = engine.progression.name;
+    $('resource').textContent = engine.knight.resourceLabel;
   }
   $('level').textContent = 'Lv. ' + p.level;
   for (const [name, max] of [
@@ -517,101 +506,25 @@ async function start(next) {
   prepareHud(profile);
   log((profile.east ? '청죽골 산문' : '은빛 성채 앞마당') + '에 입장했습니다.');
   log('땅을 클릭해 이동하고, R 키로 자동 사냥을 시작하세요.');
-  await engine.enter(
-    profile,
-    trial ? { ...trialSave?.character, level: trial.s.level } : getStored(saveKey(profile)) || {},
-  );
-  if (trial) trialPanel.open();
+  await engine.enter(profile, getStored(saveKey(profile)) || {});
+  prepareHud(profile);
+  hud();
 }
-function trialUrl(active) {
-  const url = new URL(location.href);
-  if (active) url.searchParams.set('trial', 'knight');
-  else url.searchParams.delete('trial');
-  return url.href;
-}
-$('knight-trial').onclick = () => {
-  if (trialPanel) {
-    engine.keys.clear();
-    trialPanel.open();
-  } else {
-    save();
-    location.assign(trialUrl(true));
-  }
-};
-$('knight-art').onclick = () => {
+progressionPanel = createProgressionPanel(engine, () => {
+  prepareHud(profile);
+  hud();
   save();
-  location.assign(new URL('./knight-viewer.html', location.href).href);
+});
+$('class-menu').onclick = () => {
+  engine.keys.clear();
+  engine.setAuto(false);
+  progressionPanel.open();
 };
-if (trial) {
-  $('create').hidden = true;
-  trialPanel = createTrialPanel(trial, {
-    lab: {
-      getController: () => engine.knight,
-      getPlayer: () => engine.p,
-      getTarget: () => engine.knightField?.dummy,
-      select: (config) => engine.knightField?.select(config),
-      cast: (slot) => engine.knightField?.cast(slot, true),
-      incoming: (part, lethal = false) => engine.knightField?.incoming(part, lethal),
-      motion: (state, skill = '') => engine.knight?.pose(state, skill, engine.knightField.dummy),
-      target: (type) => engine.knightField?.setTarget(type),
-      control: (type) => engine.knight?.control(type),
-      startCombat: () => {
-        const f = engine.knightField;
-        if (!f) return;
-        f.labCombat = !f.labCombat;
-        if (f.labCombat) f.controller.combat = 6;
-        f.controller.log(f.labCombat ? '모의 교전 시작' : '모의 교전 중지');
-        return f.labCombat;
-      },
-      combatActive: () => !!engine.knightField?.labCombat,
-    },
-    onLeave() {
-      save();
-      location.assign(trialUrl(false));
-    },
-    onReset() {
-      Object.assign(trial.s, new KnightTrial().s);
-      engine.ready = false;
-      store(trialKey, { progress: trial.s, character: {} });
-      location.reload();
-    },
-    onAction(id, promote) {
-      const before = trial.s.rank;
-      const label = promote ? RANKS[id].name : trial.actions().find((a) => a.id === id)?.label;
-      if (!(promote ? trial.advance(id) : trial.act(id))) return;
-      const p = engine.p;
-      const changed = before !== trial.s.rank;
-      if (changed) {
-        engine.knightField.configure({ statLevel: trial.s.statLevel });
-      }
-      if (p.level !== trial.s.level || changed) {
-        p.xp = 0;
-        engine.knight.level = trial.s.level;
-        engine.knight.refresh();
-        engine.knight.heal(engine.knight.maxHp);
-        engine.knight.syncVitals();
-      }
-      const msg = changed ? RANKS[trial.s.rank].name + ' 전직 완료' : label;
-      if (changed) {
-        engine.setAuto(false);
-        prepareHud(profile);
-        engine.localFx(RANKS[trial.s.rank].name, '#ffda8c');
-        tone('item');
-      }
-      trialPanel.feedback(msg);
-      log(msg);
-      hud();
-      save();
-    },
-  });
-}
 const last = getStored('two-realms.last');
 start(
-  trial
-    ? { name: '시험 기사', east: false, job: 'knight', partyId: '' }
-    : last && Object.hasOwn(JOBS, last.job) && typeof last.name === 'string'
-      ? last
-      : { name: '여행자', east: false, job: 'knight', partyId: '' },
+  last && Object.hasOwn(JOBS, last.job) && typeof last.name === 'string'
+    ? last
+    : { name: '여행자', east: false, job: 'knight', partyId: '' },
 ).catch((err) => {
   console.error(err);
   notice('필드를 불러오지 못했습니다. 새로고침해 주세요.');

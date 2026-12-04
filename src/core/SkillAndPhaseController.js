@@ -1,3 +1,4 @@
+import { mageJobsData, mageLoadout, SPIRITS } from './mageJobsData.js';
 import { knightJobsData, getLoadout } from './knightJobsData.js';
 import {
   computeStats,
@@ -57,8 +58,12 @@ export class SkillAndPhaseController {
     this.dragonRoute = config.dragonRoute || '용인화';
     this.levelLocked = ['death', 'dullahan'].includes(this.rank);
     this.phase = this.rank === 'dullahan' ? clamp(config.phase || 1, 1, 3) : 1;
-    this.job = knightJobsData[this.rank];
-    this.loadout = getLoadout(this.rank, this.dragonRoute);
+    this.job = knightJobsData[this.rank] || mageJobsData[this.rank];
+    this.spiritType = config.spiritType || 'fire';
+    this.spiritGrade = Math.max(1, Math.min(5, config.spiritGrade || 1));
+    this.loadout = mageJobsData[this.rank]
+      ? mageLoadout(this.rank)
+      : getLoadout(this.rank, this.dragonRoute);
     this.tempStatLevel =
       this.rank === 'death'
         ? decaySoulStacks(
@@ -95,7 +100,8 @@ export class SkillAndPhaseController {
     if (this.phase === 3) {
       this.spawnHead(config.headHpRatio ?? 1);
       this.noCooldown = clamp(
-        (config.noCooldown ?? 60) - Math.max(0, (Date.now() - (config.savedAt || Date.now())) / 1000),
+        (config.noCooldown ?? 60) -
+          Math.max(0, (Date.now() - (config.savedAt || Date.now())) / 1000),
         0,
         60,
       );
@@ -144,6 +150,13 @@ export class SkillAndPhaseController {
   refresh() {
     const mods = mergeModifiers(...Array.from(this.buffs.values(), (b) => b.mods));
     if (this.buffs.has('giant')) mods.atk = (mods.atk || 0) + this.giantStacks * 0.04;
+    if (this.rank === 'spirit') {
+      const spirit = SPIRITS[this.spiritType] || SPIRITS.fire;
+      mods.atk = (mods.atk || 0) + spirit.atk * this.spiritGrade;
+      mods.def = (mods.def || 0) + spirit.def * this.spiritGrade;
+      mods.hpRegen = (mods.hpRegen || 0) + spirit.regen * this.spiritGrade;
+      mods.moveSpeed = (mods.moveSpeed || 0) + (spirit.speed || 0) * this.spiritGrade;
+    }
     const ratio = this.stats ? clamp(this.hp / this.stats.maxHp || 0, 0, 1) : 1;
     this.stats = computeStats(
       this.rank,
@@ -159,6 +172,8 @@ export class SkillAndPhaseController {
   snapshot() {
     return {
       rank: this.rank,
+      spiritType: this.spiritType,
+      spiritGrade: this.spiritGrade,
       level: this.level,
       statLevel: this.statLevel,
       statPoints: this.statPoints,
@@ -347,7 +362,8 @@ export class SkillAndPhaseController {
         y = t.y - p.y,
         along = x * dx + y * dy;
       return (
-        along >= -2 && Math.abs(x * dy - y * dx) <= (skill.shape === 'cone' ? 12 + along * 0.55 : 13)
+        along >= -2 &&
+        Math.abs(x * dy - y * dx) <= (skill.shape === 'cone' ? 12 + along * 0.55 : 13)
       );
     });
   }
@@ -397,6 +413,7 @@ export class SkillAndPhaseController {
     if (target.hpInvulnerable) {
       target.armorGauge = Math.max(0, target.armorGauge - hit.gaugeDamage);
       if (hit.gaugeDamage && target.type === 'archlich') this.world.progress?.('armor', target);
+      if (target.armorGauge <= 0 && this.world.breakArmor) target.hpInvulnerable = false;
     }
     const dealt = hit.hpDamage + hit.gaugeDamage;
     this.world.effect?.(
@@ -477,6 +494,13 @@ export class SkillAndPhaseController {
         : states[skill.id] ||
           (guards.has(skill.id) ? 'guard' : chants.has(skill.id) ? 'channel' : 'attack');
     this.pose(pose, skill.name, target);
+    if (mageJobsData[this.rank])
+      this.world.effect?.(
+        target || p,
+        skill.name,
+        this.job.color,
+        skill.shape === 'area' ? 'area' : 'burst',
+      );
     this.log(skill.name + ' 발동');
     const id = skill.id,
       dur = skill.duration || 6;
@@ -523,7 +547,8 @@ export class SkillAndPhaseController {
     if (id === 'giant') this.giantStacks = 0;
     if (id === 'bastionWall') this.wallSpent = false;
     if (id === 'ghostForm') this.guaranteedCrit = true;
-    if (id === 'bloodSlash' && !this.buffs.has('crimsonLord')) this.hp = Math.max(1, this.hp * 0.95);
+    if (id === 'bloodSlash' && !this.buffs.has('crimsonLord'))
+      this.hp = Math.max(1, this.hp * 0.95);
     if (id === 'headlessScream') this.resource = this.resourceMax;
     if (skill.gainSouls) this.tempStatLevel += skill.gainSouls;
     if (id === 'summon') {
@@ -534,6 +559,14 @@ export class SkillAndPhaseController {
         maxHp: this.maxHp * 0.3,
         remaining: dur,
         attackIn: 0.3,
+        name:
+          this.rank === 'spirit'
+            ? (SPIRITS[this.spiritType]?.name || '') + ' 정령'
+            : this.rank === 'demonContractor'
+              ? '계약 악마'
+              : '망령',
+        color: this.rank === 'spirit' ? SPIRITS[this.spiritType]?.color : this.job.color,
+        coef: this.rank === 'spirit' ? 0.55 + this.spiritGrade * 0.18 : 0.7,
       });
       this.summons = this.summons.slice(-3);
     }
@@ -577,7 +610,8 @@ export class SkillAndPhaseController {
       if (id === 'soulErosion') this.enemyEffect(t, id, dur, { atk: -0.2, def: -0.15 });
       if (id === 'dragonRoar') this.enemyEffect(t, id, dur, { atk: -0.25 });
       if (id === 'anchor') t.aggro = this.world.playerId?.();
-      if (controls[id]) this.enemyEffect(t, id + 'CC', controls[id][1], { control: controls[id][0] });
+      if (controls[id])
+        this.enemyEffect(t, id + 'CC', controls[id][1], { control: controls[id][0] });
       if (skill.absorption) {
         this.gain(skill.onHitResource);
         this.heal(this.maxHp * (skill.onHitHealHp || 0));
@@ -632,7 +666,8 @@ export class SkillAndPhaseController {
       if (t.hpInvulnerable) t.armorGauge = regenArmorGauge(t, dt);
       if (!t.knightEffects?.brand) t.brandStacks = 0;
     }
-    for (const h of this.pending.filter((h) => h.at <= this.elapsed)) this.strike(h.target, h.skill);
+    for (const h of this.pending.filter((h) => h.at <= this.elapsed))
+      this.strike(h.target, h.skill);
     this.pending = this.pending.filter((h) => h.at > this.elapsed);
     this.pulse += dt;
     if (this.pulse >= 1) {
@@ -640,6 +675,8 @@ export class SkillAndPhaseController {
       if (this.stats.hpRegen) this.heal(this.maxHp * this.stats.hpRegen);
       if (this.stats.resourceRegen) this.gain(this.stats.resourceRegen);
       if (this.job.resourceSystem.type === 'stamina') this.gain(4);
+      if (this.job.resourceSystem.type === 'mana') this.gain(5);
+      if (this.combat <= 0) this.heal(this.maxHp * 0.012);
       if (this.job.resourceSystem.type === 'demonicEnergy') this.gain(2);
       for (const t of targets)
         if (live(t)) {
@@ -672,8 +709,8 @@ export class SkillAndPhaseController {
         );
       if (dest === target && d < 24 && s.attackIn <= 0) {
         s.attackIn = 1.2;
-        this.strike(target, { id: 'skeleton', coef: 0.7 }, { proc: false });
-        this.world.effect?.(target, '망령', '#87d5dc', 'slash');
+        this.strike(target, { id: 'skeleton', coef: s.coef || 0.7 }, { proc: false });
+        this.world.effect?.(target, s.name || '망령', s.color || '#87d5dc', 'slash');
       }
     }
     this.summons = this.summons.filter((s) => s.remaining > 0 && s.hp > 0);

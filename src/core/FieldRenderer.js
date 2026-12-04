@@ -52,7 +52,7 @@ export class FieldRenderer {
     this.cameraX += (p.x - this.cameraX) * 0.17;
     this.cameraY += (p.y - this.cameraY) * 0.17;
     const knightData =
-      e.knight ||
+      (p.job === 'knight' ? e.knight : null) ||
       (p.job === 'knight' ? { rank: 'knight', phase: 1, visual: e.knightVisual } : null);
     const knightFrame = knightData ? this.knightAnimator.sample(p, knightData, t) : null;
     const camera = this.knightAnimator.camera(knightFrame, this.reducedMotion?.matches);
@@ -160,6 +160,14 @@ export class FieldRenderer {
           g.beginPath();
           g.ellipse(x, y - 1, 13, 4, 0, 0, Math.PI * 2);
           g.stroke();
+        }
+        if (v.hero && p.job === 'mage' && e.knight) {
+          g.strokeStyle = e.knight.job.color;
+          g.strokeRect(x - 11, y - 5, 22, 6);
+          const phase = Math.floor(t / 180) % 4;
+          g.fillStyle = e.knight.job.color;
+          for (let k = 0; k < e.knight.job.tier; k++)
+            g.fillRect(x - 9 + k * 6, y - 39 - ((k + phase) % 3), 2, 2);
         }
         if (v.hero && e.hiddenUntil > t) g.globalAlpha = 0.48;
       }

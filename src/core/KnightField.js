@@ -4,7 +4,7 @@ import { JobConditionChecker } from './JobConditionChecker.js';
 import { RANKS } from './KnightTrial.js';
 
 const roles = {
-  normal: ['초원 훈련수', 'slime'],
+  normal: ['초원 파수꾼', 'slime'],
   demon: ['마족 척후병', 'wolf'],
   lich: ['필드 리치', 'slime'],
   dragon: ['숨겨진 드래곤', 'boar'],
@@ -37,11 +37,11 @@ function enemy(type, level, pos) {
 export class KnightField {
   constructor(engine, saved) {
     this.engine = engine;
-    this.progress = engine.trial;
+    this.progress = engine.progression || engine.trial;
     this.labCombat = false;
     this.labTimer = 1;
     this.ally = {
-      name: '성채 훈련병',
+      name: '성채 수호병',
       kind: 'knight',
       hp: 150,
       maxHp: 250,
@@ -71,6 +71,9 @@ export class KnightField {
   get preview() {
     return Boolean(this.engine.events.previewActive?.());
   }
+  respawnEnemy(m) {
+    Object.assign(m, enemy(m.type, this.controller.level, { x: m.homeX, y: m.homeY }));
+  }
   configure(saved = {}) {
     const e = this.engine,
       s = this.progress.s;
@@ -83,12 +86,15 @@ export class KnightField {
         level: s.level,
         statLevel: s.statLevel ?? stored.statLevel ?? 1,
         dragonRoute: s.dragon,
+        spiritType: s.spiritType,
+        spiritGrade: this.progress.spiritGrade,
         phase: stored.phase ?? (rank === 'dullahan' ? Math.min(3, (s.revivals || 0) + 1) : 1),
       },
       {
         player: e.p,
+        breakArmor: !!e.progression,
         targets: () => (this.preview ? [this.dummy] : e.monsters),
-        allies: () => [this.ally],
+        allies: () => (this.progress.job === 'mage' ? [] : [this.ally]),
         playerId: () => e.sync.id,
         log: (msg) => e.events.log(msg),
         progress: (event, data) => this.record(event, data),
@@ -114,7 +120,7 @@ export class KnightField {
       c.loadout = c.loadout.map((skill, i) => (i === 0 || i >= 6 ? skill : null));
     this.controller = c;
     e.knight = c;
-    c.allies = [this.ally];
+    c.allies = this.progress.job === 'mage' ? [] : [this.ally];
     s.statLevel = c.statLevel;
     this.setTarget(this.labType);
   }
@@ -145,7 +151,8 @@ export class KnightField {
   kill(target) {
     const e = this.engine,
       s = this.progress.s;
-    JobConditionChecker.kills(s, target.type);
+    if (this.progress.onKill) this.progress.onKill(target.type);
+    else JobConditionChecker.kills(s, target.type);
     this.progress.autoAdvance();
     s.statLevel = this.controller.statLevel;
     if (target === this.dummy) {
@@ -270,6 +277,10 @@ export class KnightField {
       return;
     }
     c.level = s.level;
+    if (this.progress.job === 'mage') {
+      c.spiritType = s.spiritType;
+      c.spiritGrade = this.progress.spiritGrade;
+    }
     if (paused && !this.preview) return;
     if (this.preview) {
       if (this.dummy.hp <= 0) {
@@ -287,6 +298,7 @@ export class KnightField {
     c.tick(dt);
     s.statLevel = c.statLevel;
     s.revivals = c.phase - 1;
+    if (this.progress.job === 'mage') return;
     const ally = this.ally,
       p = e.p;
     if (Math.hypot(ally.x - p.x, ally.y - p.y) > 38)
