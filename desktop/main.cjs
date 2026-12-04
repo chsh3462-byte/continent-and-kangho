@@ -21,11 +21,12 @@ function launch() {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   const entry = path.join(__dirname, '..', 'index.html');
   const entryUrl = pathToFileURL(entry).href;
+  const viewerUrl = pathToFileURL(path.join(__dirname, '..', 'knight-viewer.html')).href;
   win.webContents.on('will-navigate', (event, url) => {
     const destination = new URL(url);
     destination.search = '';
     destination.hash = '';
-    if (destination.href !== entryUrl) event.preventDefault();
+    if (![entryUrl, viewerUrl].includes(destination.href)) event.preventDefault();
   });
   win.loadFile(entry);
 }

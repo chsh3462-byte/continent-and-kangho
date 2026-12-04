@@ -2,6 +2,7 @@ import { RANKS } from './core/KnightTrial.js';
 import { PixelGenerator } from './graphics/PixelGenerator.js';
 import { knightVisualSpecs } from './graphics/knightVisualSpecs.js';
 import { KnightPreviewStage } from './KnightPreviewStage.js';
+import { DIRECTION_NAMES } from './graphics/pixelKnightSprites.js';
 
 const TARGETS = {
   normal: '일반 몬스터',
@@ -17,6 +18,7 @@ const MOTIONS = {
   walk: '걷기',
   run: '달리기',
   attack: '기본 공격',
+  skill: '스킬',
   guard: '방어',
   pray: '기도',
   channel: '집중',
@@ -76,7 +78,8 @@ export function createCombatPreview(root, lab, trial) {
     <section class="sim-center">
       <div class="sim-stage sim-card">
         <div class="sim-stage-title"><strong data-name></strong><span data-rank-level></span></div>
-        <canvas data-stage role="img" aria-label="기사와 훈련 대상의 실시간 도트 전투 미리보기"></canvas>
+        <div class="sim-stage-viewport"><canvas data-stage role="img" aria-label="기사와 훈련 대상의 실시간 도트 전투 미리보기"></canvas></div>
+        <div class="sim-art-controls"><label>방향 <select data-direction aria-label="프리뷰 방향"></select></label><label>배율 <select data-zoom aria-label="프리뷰 확대"><option value="auto">자동</option><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option><option value="6">6×</option><option value="8">8×</option></select></label><a href="./knight-viewer.html">기사 도감 ↗</a></div>
         <div class="sim-motion"><label>모션<select data-motion></select></label><button type="button" data-play>재생</button><span data-motion-name></span></div>
       </div>
       <div class="sim-vitals sim-card">
@@ -119,6 +122,22 @@ export function createCombatPreview(root, lab, trial) {
   find('[data-motion]').append(common, special);
 
   const stage = new KnightPreviewStage(find('[data-stage]'));
+  DIRECTION_NAMES.forEach((name, i) => find('[data-direction]').add(option(i, name)));
+  find('[data-direction]').value = '6';
+  find('[data-direction]').onchange = () => {
+    stage.direction = Number(find('[data-direction]').value);
+  };
+  const fitStage = () => {
+    const zoom = find('[data-zoom]').value;
+    stage.setScale(
+      zoom === 'auto'
+        ? Math.max(1, Math.floor(find('.sim-stage-viewport').clientWidth / 234))
+        : zoom,
+    );
+  };
+  find('[data-zoom]').onchange = fitStage;
+  const stageObserver = new ResizeObserver(fitStage);
+  stageObserver.observe(find('.sim-stage-viewport'));
   const art = new PixelGenerator();
   const statNodes = STATS.map(([, name]) => {
     const entry = document.createElement('div'),
@@ -320,7 +339,10 @@ export function createCombatPreview(root, lab, trial) {
       );
     if (rank === 'dullahan' && c.phase === 2) flags.push('CC 면역');
     if (rank === 'dullahan' && c.phase === 3) {
-      flags.push('본체 무적', '재사용 대기 제거 ' + Math.max(0, c.noCooldown ?? 0).toFixed(1) + '초');
+      flags.push(
+        '본체 무적',
+        '재사용 대기 제거 ' + Math.max(0, c.noCooldown ?? 0).toFixed(1) + '초',
+      );
     }
     for (const [key, b] of c.buffs ?? []) {
       const remaining = typeof b === 'number' ? b : b.remaining;

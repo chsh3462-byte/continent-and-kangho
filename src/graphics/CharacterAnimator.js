@@ -1,8 +1,10 @@
 import { knightVisualSpecs } from './knightVisualSpecs.js';
 import { KnightSprite } from './KnightSprite.js';
+import { pixelKnightSprites, samplePixelMotion } from './pixelKnightSprites.js';
 import { box, poly, oval, line, diamond, sparkle } from './PixelGenerator.js';
 
 export { knightVisualSpecs, AnimState } from './knightVisualSpecs.js';
+export { pixelKnightSprites } from './pixelKnightSprites.js';
 const tau = Math.PI * 2;
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const config = (state, pose, duration, effects = []) => ({
@@ -19,6 +21,7 @@ const basic = {
   walk: config('walk', 'walk', 640),
   run: config('run', 'run', 420, ['dust']),
   attack: { ...config('attack', 'sweep', 620, ['arc']), hitStop: 42 },
+  skill: { ...config('skill', 'overhead', 840, ['arc', 'sparks']), hitStop: 48 },
   hurt: config('hurt', 'hurt', 330, ['sparks']),
   guard: config('guard', 'brace', 900, ['guardRing']),
   pray: config('pray', 'kneel', 1250, ['rune', 'ascend']),
@@ -34,11 +37,16 @@ const skillLookup = new Map(
   Object.values(knightVisualSpecs).flatMap((spec) => Object.entries(spec.motionSet)),
 );
 function ring(c, x, y, rx, ry, color, rotation = 0, start = 0, end = tau) {
-  c.strokeStyle = color;
-  c.lineWidth = 1;
-  c.beginPath();
-  c.ellipse(x, y, Math.max(0.1, rx), Math.max(0.1, ry), rotation, start, end);
-  c.stroke();
+  // Rasterized arcs avoid anti-aliased fringes around the character's pixel VFX.
+  const steps = Math.max(8, Math.ceil(Math.abs(end - start) * Math.max(rx, ry)));
+  const cos = Math.cos(rotation),
+    sin = Math.sin(rotation);
+  for (let i = 0; i <= steps; i++) {
+    const a = start + ((end - start) * i) / steps;
+    const px = Math.cos(a) * rx,
+      py = Math.sin(a) * ry;
+    box(c, color, x + px * cos - py * sin, y + px * sin + py * cos, 1, 1);
+  }
 }
 function rune(c, x, y, r, col, theta) {
   ring(c, x, y, r, r * 0.37, col);
@@ -46,7 +54,14 @@ function rune(c, x, y, r, col, theta) {
     const a = theta + (i * tau) / 8;
     const px = x + Math.cos(a) * r,
       py = y + Math.sin(a) * r * 0.37;
-    line(c, col, px, py, x + Math.cos(a + 0.075) * (r - 3), y + Math.sin(a + 0.075) * (r - 3) * 0.37);
+    line(
+      c,
+      col,
+      px,
+      py,
+      x + Math.cos(a + 0.075) * (r - 3),
+      y + Math.sin(a + 0.075) * (r - 3) * 0.37,
+    );
     if (i % 2 === 0) diamond(c, col, px, py, 1);
   }
 }
@@ -292,7 +307,8 @@ function drawEffect(c, kind, f) {
             Math.sin(v * Math.PI * 3 + spin * 3) *
               (kind === 'tendrils' ? 6 : 2) *
               Math.sin(v * Math.PI);
-        if (kind === 'chains') ring(c, px, py, 3, 1.6, i % 2 ? accent : readable, i % 2 ? 0.6 : -0.6);
+        if (kind === 'chains')
+          ring(c, px, py, 3, 1.6, i % 2 ? accent : readable, i % 2 ? 0.6 : -0.6);
         else if (kind === 'tendrils') {
           box(c, accent, px, py, 3, 2);
           box(c, accent, px, py + Math.cos(v * 9) * 5, 2, 2);
@@ -354,7 +370,13 @@ function drawEffect(c, kind, f) {
     }
     case 'scales':
       for (let i = 0; i < 8; i++)
-        diamond(c, i % 2 ? readable : accent, x - 7 + (i % 3) * 6, y - 25 + Math.floor(i / 3) * 5, 2);
+        diamond(
+          c,
+          i % 2 ? readable : accent,
+          x - 7 + (i % 3) * 6,
+          y - 25 + Math.floor(i / 3) * 5,
+          2,
+        );
       break;
     case 'blessing': {
       for (let i = 0; i < 17; i++) {
@@ -439,7 +461,7 @@ function drawEffect(c, kind, f) {
               ? x + Math.cos(q) * (18 + progress * 11)
               : x - a * (i + 1) * 9 * (1 - progress * 0.5),
           py = kind === 'legion' ? y + Math.sin(q) * 9 : y + Math.sin(i) * 2;
-        c.drawImage(sprite, Math.round(px - sprite.width / 2), Math.round(py - sprite.height));
+        c.drawImage(sprite, Math.round(px - sprite.width / 2), Math.round(py - sprite.footY));
       }
       break;
     }
@@ -469,13 +491,15 @@ function activeBuff(data, ...keys) {
 function findMotion(spec, event) {
   const state = aliases[event.state] || event.state;
   if (state === 'hurt' || state === 'revive' || state === 'phaseShift') return basic[state];
-  return spec.motionSet[event.skill] || skillLookup.get(event.skill) || basic[state] || basic.attack;
-}
-function timing(def, elapsed) {
-  const hold = def.hitStop || 0,
-    contact = def.duration * 0.43;
-  const running = elapsed < contact ? elapsed : elapsed < contact + hold ? contact : elapsed - hold;
-  return clamp(running / (def.duration - hold));
+  if (!event.skill && state === 'skill')
+    return {
+      ...(Object.values(spec.motionSet).find((m) => !['attack', 'ultimate'].includes(m.state)) ||
+        basic.skill),
+      state: 'skill',
+    };
+  return (
+    spec.motionSet[event.skill] || skillLookup.get(event.skill) || basic[state] || basic.attack
+  );
 }
 export class CharacterAnimator {
   constructor() {
@@ -511,7 +535,11 @@ export class CharacterAnimator {
     let def = event ? findMotion(spec, event) : null;
     // A new phase accelerates the body while preserving controller skill/cooldown clocks.
     const activeScale =
-      phase >= 2 && rank === 'dullahan' && def?.state === 'attack' ? (phase === 3 ? 0.48 : 0.68) : 1;
+      phase >= 2 && rank === 'dullahan' && def?.state === 'attack'
+        ? phase === 3
+          ? 0.48
+          : 0.68
+        : 1;
     let elapsed = event ? (now - event.at) / activeScale : Infinity;
     if (!def || elapsed < 0 || elapsed >= def.duration) {
       const state = aliases[body.state] || body.state || 'idle';
@@ -519,7 +547,8 @@ export class CharacterAnimator {
       elapsed = (now % (def.duration * activeScale)) / activeScale;
       event = null;
     }
-    const u = timing(def, elapsed),
+    const motionSample = samplePixelMotion(def, elapsed);
+    const u = motionSample.progress,
       palette = spec.appearance.palette;
     const dragon = rank === 'dragon' || rank === 'dragonLord';
     let route = '';
@@ -528,7 +557,8 @@ export class CharacterAnimator {
       else if (activeBuff(data, 'dragonBlessing', 'trueDragonBlessing')) route = '용의 축복';
       else if (event?.skill?.includes('용인화')) route = '용인화';
       else if (event?.skill?.includes('용의 축복')) route = '용의 축복';
-      else if (def.state === 'phaseShift' || def.state === 'ultimate') route = data.dragonRoute || '';
+      else if (def.state === 'phaseShift' || def.state === 'ultimate')
+        route = data.dragonRoute || '';
     }
     const form = spec.phaseVisuals[route]?.form || '';
     const dir = Number.isFinite(body.dir) ? ((body.dir % 8) + 8) % 8 : 0;
@@ -540,6 +570,7 @@ export class CharacterAnimator {
       Math.min(12, Math.floor(u * 13)),
       form,
       phase,
+      data.visibleLayers,
     );
     const x = Math.round(body.x),
       y = Math.round(body.y);
@@ -551,6 +582,10 @@ export class CharacterAnimator {
     return {
       rank,
       phase,
+      dir,
+      visibleLayers: data.visibleLayers || {},
+      pixelSpec: pixelKnightSprites[rank] || pixelKnightSprites.knight,
+      hitStopped: motionSample.hitStopped,
       spec,
       def,
       sprite,
@@ -560,7 +595,7 @@ export class CharacterAnimator {
       tx,
       ty,
       form,
-      time: now,
+      time: event ? event.at + u * (def.duration - (def.hitStop || 0)) * activeScale : now,
       aim: Math.atan2(ty - y, tx - x),
       a: tx === x ? (dir > 4 ? 1 : -1) : Math.sign(tx - x),
       accent: palette.glow,
@@ -595,6 +630,8 @@ export class CharacterAnimator {
     const { x, y, u, rank, phase, sprite, accent, def } = f,
       sec = now / 1000;
     c.save();
+    c.imageSmoothingEnabled = false;
+    const effectsVisible = f.visibleLayers.aura !== false;
     const backEffects = new Set([
       'rune',
       'summonCircle',
@@ -610,63 +647,89 @@ export class CharacterAnimator {
       'pillar',
       'bloodflower',
     ]);
-    for (const fx of def.effects) if (backEffects.has(fx)) drawEffect(c, fx, f);
-    if (f.form === 'blessed') drawEffect(c, 'blessing', { ...f, u: 0.6 });
-    if (f.form === 'drake') drawEffect(c, 'flame', { ...f, u: 0.55 });
-    if (rank === 'death' && data.tempStatLevel > 0) {
-      const stacks = Math.min(80, data.tempStatLevel),
-        speed = (0.68 + Math.sqrt(stacks) * 0.56) * (activeBuff(data, 'soulHarvest') ? 0.55 : 1);
-      const n = Math.min(12, Math.ceil(2 + stacks / 3));
-      for (let i = 0; i < n; i++) {
-        const a = sec * speed + (i * tau) / n,
-          v = (sec * speed * 0.16 + i / n) % 1;
-        const px = x + Math.cos(a) * (5 + v * 16),
-          py = y - 16 + Math.sin(a) * 6 - v * 10;
-        diamond(c, '#435a83', px, py, 2);
-        box(c, accent, px, py - 1, 2, 2);
+    if (effectsVisible) {
+      for (const fx of def.effects) if (backEffects.has(fx)) drawEffect(c, fx, f);
+      if (f.form === 'blessed') drawEffect(c, 'blessing', { ...f, u: 0.6 });
+      if (f.form === 'drake') drawEffect(c, 'flame', { ...f, u: 0.55 });
+      if (rank === 'death' && data.tempStatLevel > 0) {
+        const stacks = Math.min(80, data.tempStatLevel),
+          speed = (0.68 + Math.sqrt(stacks) * 0.56) * (activeBuff(data, 'soulHarvest') ? 0.55 : 1);
+        const n = Math.min(12, Math.ceil(2 + stacks / 3));
+        for (let i = 0; i < n; i++) {
+          const a = sec * speed + (i * tau) / n,
+            v = (sec * speed * 0.16 + i / n) % 1;
+          const px = x + Math.cos(a) * (5 + v * 16),
+            py = y - 16 + Math.sin(a) * 6 - v * 10;
+          diamond(c, '#435a83', px, py, 2);
+          box(c, accent, px, py - 1, 2, 2);
+        }
       }
-    }
-    const lost = clamp(1 - (body.hp ?? 1) / Math.max(1, body.maxHp ?? body.hp ?? 1));
-    if (rank === 'blood' && (lost > 0.15 || activeBuff(data, 'crimsonLord', 'bloodAwakening'))) {
-      c.save();
-      c.globalAlpha = 0.25 + 0.7 * lost;
-      drawEffect(c, 'bloodMist', { ...f, u: 0.5 });
-      c.restore();
-    }
-    if (rank === 'dullahan' && phase > 1) {
-      drawEffect(c, 'flame', { ...f, u: 0.5 });
-      if (phase === 3) {
-        const cooldownFree = data.noCooldown === undefined || data.noCooldown > 0;
-        if (cooldownFree) drawEffect(c, 'storm', { ...f, u: 0.5 });
-        if (data.head) {
-          c.save();
-          c.globalAlpha = 0.5;
-          const head = data.head;
-          for (let i = 1; i < 13; i++) {
-            const v = i / 13;
-            box(
-              c,
-              accent,
-              x + (head.x - x) * v,
-              y - 19 + (head.y - y) * v + Math.sin(sec * 5 + v * 8) * 2,
-              2,
-              1,
-            );
+      const lost = clamp(1 - (body.hp ?? 1) / Math.max(1, body.maxHp ?? body.hp ?? 1));
+      if (rank === 'blood' && (lost > 0.15 || activeBuff(data, 'crimsonLord', 'bloodAwakening'))) {
+        c.save();
+        c.globalAlpha = 0.25 + 0.7 * lost;
+        drawEffect(c, 'bloodMist', { ...f, u: 0.5 });
+        c.restore();
+      }
+      if (rank === 'dullahan' && phase > 1) {
+        drawEffect(c, 'flame', { ...f, u: 0.5 });
+        if (phase === 3) {
+          const cooldownFree = data.noCooldown === undefined || data.noCooldown > 0;
+          if (cooldownFree) drawEffect(c, 'storm', { ...f, u: 0.5 });
+          if (data.head) {
+            c.save();
+            c.globalAlpha = 0.5;
+            const head = data.head;
+            for (let i = 1; i < 13; i++) {
+              const v = i / 13;
+              box(
+                c,
+                accent,
+                x + (head.x - x) * v,
+                y - 19 + (head.y - y) * v + Math.sin(sec * 5 + v * 8) * 2,
+                2,
+                1,
+              );
+            }
+            c.restore();
           }
+        }
+      }
+      if ((rank === 'shadow' || rank === 'phantom') && ['walk', 'run'].includes(def.state)) {
+        c.save();
+        c.globalAlpha = 0.23;
+        const dir = ((body.dir + 2) * Math.PI) / 4;
+        c.drawImage(
+          sprite,
+          Math.round(x - Math.cos(dir) * 5 - sprite.width / 2),
+          Math.round(y - Math.sin(dir) * 3 - sprite.footY),
+        );
+        c.restore();
+      }
+      // Earlier, quantized poses form a short weapon/body trail. No history buffer can leak
+      // from one selected class to another, and the trail freezes with the contact frame.
+      if (['attack', 'skill', 'ultimate'].includes(def.state) && u > 0.28 && u < 0.7) {
+        for (let i = 3; i >= 1; i--) {
+          const echo = this.sprites.get(
+            rank,
+            f.spec,
+            f.dir,
+            def.pose,
+            Math.max(0, Math.floor(u * 13) - i),
+            f.form,
+            phase,
+            f.visibleLayers,
+          );
+          c.save();
+          c.globalAlpha = (4 - i) * 0.075;
+          c.drawImage(
+            echo,
+            Math.round(x - echo.width / 2 - Math.cos(f.aim) * i * 2),
+            Math.round(y - echo.footY - Math.sin(f.aim) * i),
+          );
           c.restore();
         }
       }
-    }
-    if ((rank === 'shadow' || rank === 'phantom') && ['walk', 'run'].includes(def.state)) {
-      c.save();
-      c.globalAlpha = 0.23;
-      const dir = ((body.dir + 2) * Math.PI) / 4;
-      c.drawImage(
-        sprite,
-        Math.round(x - Math.cos(dir) * 5 - sprite.width / 2),
-        Math.round(y - Math.sin(dir) * 3 - sprite.height),
-      );
-      c.restore();
     }
     c.save();
     if (rank === 'phantom')
@@ -674,13 +737,17 @@ export class CharacterAnimator {
     if (def.state === 'stealth') c.globalAlpha *= 0.33 + Math.abs(u - 0.45);
     const flash = def.state === 'hurt' && u < 0.5 && Math.floor(u * 16) % 2 === 0;
     if (flash) c.filter = 'brightness(1.9)';
-    c.drawImage(sprite, x - sprite.width / 2, y - sprite.height);
+    c.drawImage(sprite, x - sprite.width / 2, y - sprite.footY);
     c.restore();
-    if (rank === 'blood' && lost > 0.35) box(c, accent, x - 4, y - 30, 2, 1);
-    if (rank === 'dullahan') dots(c, x, y - 22, 3, 1, sec, phase > 1 ? '#ff9d86' : accent, 'up', 3);
-    for (const fx of def.effects) if (!backEffects.has(fx)) drawEffect(c, fx, f);
-    if (f.form === 'drake' && def.state === 'attack')
-      drawEffect(c, 'sparks', { ...f, x: f.tx, y: f.ty, readable: '#ffac61' });
+    const lostHp = clamp(1 - (body.hp ?? 1) / Math.max(1, body.maxHp ?? body.hp ?? 1));
+    if (effectsVisible) {
+      if (rank === 'blood' && lostHp > 0.35) box(c, accent, x - 4, y - 30, 2, 1);
+      if (rank === 'dullahan')
+        dots(c, x, y - 22, 3, 1, sec, phase > 1 ? '#ff9d86' : accent, 'up', 3);
+      for (const fx of def.effects) if (!backEffects.has(fx)) drawEffect(c, fx, f);
+      if (f.form === 'drake' && def.state === 'attack')
+        drawEffect(c, 'sparks', { ...f, x: f.tx, y: f.ty, readable: '#ffac61' });
+    }
     c.restore();
     return f;
   }

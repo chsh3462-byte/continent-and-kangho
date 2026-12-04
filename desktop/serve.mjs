@@ -8,7 +8,13 @@ createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname === '/' ? '/index.html' : url.pathname;
   if (
-    !['/index.html', '/style.css', '/src/knight-preview.css'].includes(path) &&
+    ![
+      '/index.html',
+      '/knight-viewer.html',
+      '/style.css',
+      '/src/knight-preview.css',
+      '/src/pixel-knight-viewer.css',
+    ].includes(path) &&
     !/^\/src\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.js$/.test(path)
   ) {
     res.writeHead(404).end();

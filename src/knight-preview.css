@@ -121,6 +121,39 @@
 .sim-stage {
   overflow: hidden;
 }
+.sim-stage-viewport {
+  overflow: auto;
+  max-height: 370px;
+  background: #17242c;
+}
+.sim-stage-viewport canvas {
+  margin: 0 auto;
+  flex: none;
+}
+.sim-art-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  padding: 7px 10px;
+  border-top: 1px solid #465650;
+}
+.sim-art-controls label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+}
+.sim-art-controls label > select {
+  width: 65px;
+  margin: 0;
+  padding: 2px;
+}
+.sim-art-controls a {
+  color: #dfc48e;
+  font-size: 12px;
+  margin-left: auto;
+}
 .sim-stage-title,
 .sim-motion {
   display: flex;

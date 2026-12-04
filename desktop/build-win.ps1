@@ -18,7 +18,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::ExtractToDirectory($Archive, $OutputDirectory)
 $appPath = Join-Path $OutputDirectory 'resources/app'
 [System.IO.Directory]::CreateDirectory($appPath) | Out-Null
-foreach ($item in @('index.html','style.css','src','package.json')) {
+foreach ($item in @('index.html','knight-viewer.html','style.css','src','package.json')) {
   Copy-Item -LiteralPath (Join-Path $root $item) -Destination $appPath -Recurse
 }
 [System.IO.Directory]::CreateDirectory((Join-Path $appPath 'desktop')) | Out-Null

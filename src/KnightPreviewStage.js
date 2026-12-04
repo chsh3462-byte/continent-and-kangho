@@ -1,4 +1,6 @@
 import { CharacterAnimator } from './graphics/CharacterAnimator.js';
+import { box, oval } from './graphics/PixelGenerator.js';
+import { pixelScale } from './graphics/pixelKnightSprites.js';
 
 // A fixed camera keeps weapon arcs and the detached head visible while allowing
 // the combat controller to continue using the actual field coordinates.
@@ -251,6 +253,33 @@ export class KnightPreviewStage {
     this.background = arena();
     this.dummies = targetArt();
     this.animator = new CharacterAnimator();
+    this.canvas = canvas;
+    this.direction = 6;
+    this.visibleLayers = {};
+    this.selectedPart = 'body';
+    this.hitTargets = {};
+  }
+  setScale(value) {
+    const scale = pixelScale(value);
+    this.canvas.style.width = WIDTH * scale + 'px';
+    this.canvas.style.height = HEIGHT * scale + 'px';
+    this.canvas.style.maxHeight = 'none';
+    this.canvas.style.aspectRatio = 'auto';
+    this.scale = scale;
+    return scale;
+  }
+  pick(x, y) {
+    for (const part of ['head', 'body']) {
+      const p = this.hitTargets[part];
+      if (
+        p &&
+        Math.abs(x - p.x) < (part === 'head' ? 12 : 18) &&
+        y < p.y + 5 &&
+        y > p.y - (part === 'head' ? 35 : 45)
+      )
+        return part;
+    }
+    return null;
   }
   draw(runtime, player, target, now) {
     const g = this.ctx;
@@ -298,25 +327,40 @@ export class KnightPreviewStage {
       head,
       summons,
       noCooldown: runtime.noCooldown,
+      visibleLayers: this.visibleLayers,
       visual: runtime.visual && { ...runtime.visual, target: targetAt },
     };
     const actor = {
       ...player,
       ...anchor,
-      dir: 6,
+      dir: this.direction,
       hp: runtime.hp ?? player.hp,
       maxHp: runtime.stats.maxHp,
     };
     g.save();
-    g.fillStyle = '#344a4580';
-    g.beginPath();
-    g.ellipse(anchor.x, anchor.y, 13, 3, 0, 0, Math.PI * 2);
-    g.fill();
+    oval(g, '#22323799', anchor.x, anchor.y, 13, 4);
+    oval(g, '#17292e99', anchor.x, anchor.y, 7, 2);
     if (head && head.y <= actor.y) this.animator.drawHead(g, head, now);
     for (const s of summons) if (s.y <= actor.y) this.animator.drawSummon(g, s, now);
-    this.animator.draw(g, actor, view, now);
+    this.lastFrame = this.animator.draw(g, actor, view, now);
     if (head && head.y > actor.y) this.animator.drawHead(g, head, now);
     for (const s of summons) if (s.y > actor.y) this.animator.drawSummon(g, s, now);
+    this.hitTargets = { body: anchor, ...(head ? { head } : {}) };
+    if (head) {
+      for (const [part, p] of Object.entries(this.hitTargets)) {
+        const selected = part === this.selectedPart;
+        const color = part === 'head' ? '#ffb7a1' : '#8ebdc2';
+        for (const side of [-1, 1]) {
+          box(g, color, p.x + side * 11 - (side > 0 ? 3 : 0), p.y + 3, 4, 1);
+          box(g, color, p.x + side * 11, p.y, 1, 4);
+        }
+        if (selected) box(g, '#fff0bb', p.x - 2, p.y + 5, 5, 1);
+        g.font = 'bold 7px monospace';
+        g.textAlign = 'center';
+        g.fillStyle = color;
+        g.fillText(part === 'head' ? 'H' : 'B', p.x, p.y + 13);
+      }
+    }
     const since = now - this.hitAt;
     if (target && since >= 0 && since < 850 && this.damage > 0) {
       g.globalAlpha = Math.min(1, (850 - since) / 220);

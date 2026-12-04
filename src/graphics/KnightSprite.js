@@ -1,9 +1,16 @@
 import { pixelCanvas, box, poly, oval, line, diamond, sparkle } from './PixelGenerator.js';
+import { knightVisualSpecs } from './knightVisualSpecs.js';
+import {
+  pixelKnightSprites,
+  PIXEL_KNIGHT_GEOMETRY,
+  PIXEL_KNIGHT_LAYERS,
+  knightLayerOrder,
+} from './pixelKnightSprites.js';
 
 const outline = '#292e37';
 const headSkin = '#d1a284';
 const twoPi = 2 * Math.PI;
-const extent = 80;
+const extent = PIXEL_KNIGHT_GEOMETRY.width;
 function wing(c, x, y, sign, scale, p) {
   const points = [
     [0, 1],
@@ -468,19 +475,89 @@ function samplePose(motion, frame, phase) {
 export class KnightSprite {
   constructor() {
     this.cache = new Map();
+    this.layerCache = new Map();
   }
-  get(rank, spec, dir, pose, frame, form, phase) {
-    const key = [rank, dir, pose, frame, form, phase].join('/');
+  portrait(rank = 'knight', phase = 1) {
+    const spec = knightVisualSpecs[rank] || knightVisualSpecs.knight;
+    const sprite = this.get(rank, spec, 0, 'idle', 0, '', phase);
+    return pixelCanvas(48, 48, (c) => {
+      box(c, '#172b34', 0, 0, 48, 48);
+      oval(c, '#0d1e27', 24, 45, 13, 3);
+      c.drawImage(sprite, 24 - sprite.width / 2, 46 - sprite.footY);
+    });
+  }
+  get(rank, spec, dir, pose, frame, form, phase, visible = {}) {
+    const mask = PIXEL_KNIGHT_LAYERS.map((name) => (visible[name] !== false ? '1' : '0')).join('');
+    const key = [rank, dir, pose, frame, form, phase, mask].join('/');
     if (!this.cache.has(key)) {
-      if (this.cache.size >= 640) this.cache.delete(this.cache.keys().next().value);
+      if (this.cache.size >= 384) this.cache.delete(this.cache.keys().next().value);
+      const layers = this.getLayers(rank, spec, dir, pose, frame, form, phase);
+      const silhouette = pixelCanvas(extent, PIXEL_KNIGHT_GEOMETRY.height, (c) => {
+        for (const part of knightLayerOrder(dir))
+          if (part !== 'aura' && visible[part] !== false) c.drawImage(layers[part], 0, 0);
+      });
       this.cache.set(
         key,
-        pixelCanvas(extent, 70, (c) => this.paint(c, spec.appearance, dir, pose, frame, form, phase)),
+        pixelCanvas(extent, PIXEL_KNIGHT_GEOMETRY.height, (c) => {
+          // One native-pixel contour separates the silhouette from foliage and bright VFX.
+          for (const [dx, dy] of [
+            [-1, 0],
+            [1, 0],
+            [0, -1],
+            [0, 1],
+          ])
+            c.drawImage(silhouette, dx, dy);
+          c.globalCompositeOperation = 'source-in';
+          c.fillStyle = pixelKnightSprites[rank]?.palette.outline || outline;
+          c.fillRect(0, 0, extent, PIXEL_KNIGHT_GEOMETRY.height);
+          c.globalCompositeOperation = 'source-over';
+          c.drawImage(silhouette, 0, 0);
+          if (visible.aura !== false) c.drawImage(layers.aura, 0, 0);
+        }),
       );
     }
-    return this.cache.get(key);
+    const sprite = this.cache.get(key);
+    sprite.footY = PIXEL_KNIGHT_GEOMETRY.footY;
+    return sprite;
   }
-  paint(c, a, dir, motion, frame, form, phase) {
+  getLayers(rank, spec, dir, pose, frame, form, phase) {
+    const key = [rank, dir, pose, frame, form, phase].join('/');
+    if (!this.layerCache.has(key)) {
+      const data = pixelKnightSprites[rank];
+      const appearance = data
+        ? {
+            ...spec.appearance,
+            helmet: data.parts.headgear.type,
+            build: data.parts.armor.type,
+            cloak: data.parts.cape.type,
+            weapon: data.parts.weapon.type,
+            shield: data.parts.shield.type,
+            palette: {
+              dark: data.palette.shadow,
+              steel: data.palette.midtone,
+              light: data.palette.highlight,
+              cloth: data.palette.cloth,
+              trim: data.palette.trim,
+              glow: data.palette.glow,
+            },
+          }
+        : spec.appearance;
+      if (this.layerCache.size >= 64) this.layerCache.delete(this.layerCache.keys().next().value);
+      this.layerCache.set(
+        key,
+        Object.fromEntries(
+          PIXEL_KNIGHT_LAYERS.map((part) => [
+            part,
+            pixelCanvas(extent, PIXEL_KNIGHT_GEOMETRY.height, (c) =>
+              this.paint(c, appearance, dir, pose, frame, form, phase, part, data),
+            ),
+          ]),
+        ),
+      );
+    }
+    return this.layerCache.get(key);
+  }
+  paint(c, a, dir, motion, frame, form, phase, part, pixelSpec) {
     const p = a.palette,
       back = dir >= 3 && dir <= 5,
       side = dir === 2 || dir === 6;
@@ -488,14 +565,14 @@ export class KnightSprite {
       heavy = a.build === 'heavy',
       broad = a.build === 'broad' || heavy;
     const width = heavy ? 10 : broad ? 8 : a.build === 'light' ? 5 : 6;
-    c.translate(extent / 2, 68);
+    c.translate(PIXEL_KNIGHT_GEOMETRY.footX, PIXEL_KNIGHT_GEOMETRY.footY);
     if (dir > 4) c.scale(-1, 1);
     c.translate(Math.round(heavy && motion === 'hurt' ? 0 : pose.dx), Math.round(pose.dy));
     const lean = side ? -3 : dir % 2 ? -2 : 0,
       bob = (frame % 3) - 1;
     const transformed = form === 'drake',
       ghost = a.helmet === 'wraith';
-    if (transformed) {
+    if (part === 'cape' && transformed) {
       poly(c, p.dark, [
         [5, -14],
         [12, -9],
@@ -509,78 +586,106 @@ export class KnightSprite {
       line(c, p.trim, 8, -9, 16, -7, 2);
       for (let i = 0; i < 3; i++) diamond(c, p.glow, 10 + i * 3, -10 - (i % 2), 1);
     }
-    for (const [bx, offset] of [
-      [-4, pose.step],
-      [3, -pose.step],
-    ]) {
-      const dy = ghost ? -2 : 0;
-      box(c, p.dark, bx - 1 + offset, -10 + dy, 5, 10);
-      box(c, p.steel, bx + offset, -9 + dy, 3, 6);
-      box(c, p.dark, bx - 2 + offset, -3 + dy, 6, 3);
-      box(c, p.light, bx - 2 + offset, -3 + dy, 3, 1);
-    }
+    if (part === 'armor')
+      for (const [bx, offset] of [
+        [-4, pose.step],
+        [3, -pose.step],
+      ]) {
+        const dy = ghost ? -2 : 0;
+        box(c, p.dark, bx - 1 + offset, -10 + dy, 5, 10);
+        box(c, p.steel, bx + offset, -9 + dy, 3, 6);
+        box(c, p.dark, bx - 2 + offset, -3 + dy, 6, 3);
+        box(c, p.light, bx - 2 + offset, -3 + dy, 3, 1);
+      }
     c.translate(0, Math.round(pose.crouch));
-    cloak(c, a, width, bob, back);
-    if (!back) {
-      poly(c, p.dark, [
-        [-width, -23],
-        [-4, -26],
-        [5, -26],
-        [width, -22],
-        [width - 1, -11],
-        [4, -7],
-        [-4, -8],
-        [-width, -11],
-      ]);
-      poly(c, p.steel, [
-        [-width + 1, -22],
-        [-4, -25],
-        [4, -25],
-        [width - 1, -22],
-        [width - 2, -12],
-        [3, -9],
-        [-3, -9],
-        [-width + 1, -12],
-      ]);
-      poly(c, p.light, [
-        [-width + 1, -23],
-        [-3, -24],
-        [2, -23],
-        [1, -20],
-        [-3, -19],
-        [-width + 2, -20],
-      ]);
-      for (let y = -17; y < -11; y += 3) {
-        line(c, p.dark, -width + 2, y, 0, y + 2);
-        line(c, p.trim, 1, y + 1, width - 2, y - 1);
-      }
-      if (a.helmet === 'skull')
-        for (let j = 0; j < 3; j++) {
-          line(c, p.light, -5, -22 + j * 3, 0, -20 + j * 3);
-          line(c, p.light, 1, -20 + j * 3, 5, -22 + j * 3);
+    if (part === 'cape') {
+      cloak(c, a, width, bob, back);
+      const shades = pixelSpec?.palette;
+      if (shades)
+        for (const x of [-5, 0, 5]) {
+          line(c, shades.clothShadow, x, -20, x + bob, -7);
+          line(c, shades.clothLight, x - 1, -19, x - 1 + bob, -9);
         }
-      box(c, p.dark, -width + 1, -11, width * 2 - 2, 2);
-      diamond(c, p.trim, -1, -10, 2);
-    }
-    for (const sideDir of [-1, 1]) {
-      const x = sideDir * (width + 1 + Math.round(pose.stretch));
-      box(c, p.dark, x - 2, -19, 5, 7);
-      box(c, p.steel, x - 2, -18, 4, 4);
-      box(c, p.trim, x - 2, -14, 3, 2);
-      const r = heavy ? 6 : broad ? 5 : 3;
-      oval(c, p.dark, x, -22, r + 1, heavy ? 6 : 4);
-      oval(c, p.steel, x - 1, -23, r, heavy ? 4 : 3);
-      box(c, p.light, x - r, -24, r + 1, 1);
-      box(c, p.trim, x - r + 1, -20, r + 1, 1);
-      if (a.shield === 'scale' || transformed)
-        for (let j = 0; j < 3; j++) diamond(c, p.trim, x - 3 + j * 2, -23 + (j % 2), 1);
-      if (heavy) {
-        box(c, p.dark, x - r, -22, r * 2, 1);
-        box(c, p.light, x - r + 1, -21, r * 2 - 3, 1);
+      if (back && pixelSpec?.tier >= 3) {
+        diamond(c, p.trim, 0, -16, 3);
+        diamond(c, p.light, 0, -17, 1);
+        line(c, p.trim, 0, -13, 0, -7);
       }
     }
-    helm(c, a, lean, -30, back, side);
-    if (transformed) {
+    if (part === 'armor') {
+      if (!back) {
+        poly(c, p.dark, [
+          [-width, -23],
+          [-4, -26],
+          [5, -26],
+          [width, -22],
+          [width - 1, -11],
+          [4, -7],
+          [-4, -8],
+          [-width, -11],
+        ]);
+        poly(c, p.steel, [
+          [-width + 1, -22],
+          [-4, -25],
+          [4, -25],
+          [width - 1, -22],
+          [width - 2, -12],
+          [3, -9],
+          [-3, -9],
+          [-width + 1, -12],
+        ]);
+        poly(c, p.light, [
+          [-width + 1, -23],
+          [-3, -24],
+          [2, -23],
+          [1, -20],
+          [-3, -19],
+          [-width + 2, -20],
+        ]);
+        for (let y = -17; y < -11; y += 3) {
+          line(c, p.dark, -width + 2, y, 0, y + 2);
+          line(c, p.trim, 1, y + 1, width - 2, y - 1);
+        }
+        if (a.helmet === 'skull')
+          for (let j = 0; j < 3; j++) {
+            line(c, p.light, -5, -22 + j * 3, 0, -20 + j * 3);
+            line(c, p.light, 1, -20 + j * 3, 5, -22 + j * 3);
+          }
+        box(c, p.dark, -width + 1, -11, width * 2 - 2, 2);
+        diamond(c, p.trim, -1, -10, 2);
+        // Small linked plates, rivets and a tier crest remain readable at native scale.
+        for (const sx of [-1, 1]) {
+          box(c, p.light, sx * (width - 2), -22, 1, 1);
+          box(c, p.trim, sx * (width - 2), -15, 1, 1);
+          for (let row = 0; row < 3; row++) box(c, p.dark, sx * 3, -10 + row, 1, 1);
+        }
+        if (pixelSpec?.tier >= 3) diamond(c, p.trim, 0, -22, 2);
+        if (pixelSpec?.tier === 4) {
+          box(c, p.light, 0, -23, 1, 1);
+          line(c, p.trim, -4, -18, 0, -16);
+          line(c, p.trim, 0, -16, 4, -18);
+        }
+      }
+      for (const sideDir of [-1, 1]) {
+        const x = sideDir * (width + 1 + Math.round(pose.stretch));
+        box(c, p.dark, x - 2, -19, 5, 7);
+        box(c, p.steel, x - 2, -18, 4, 4);
+        box(c, p.trim, x - 2, -14, 3, 2);
+        const r = heavy ? 6 : broad ? 5 : 3;
+        oval(c, p.dark, x, -22, r + 1, heavy ? 6 : 4);
+        oval(c, p.steel, x - 1, -23, r, heavy ? 4 : 3);
+        box(c, p.light, x - r, -24, r + 1, 1);
+        box(c, p.trim, x - r + 1, -20, r + 1, 1);
+        if (a.shield === 'scale' || transformed)
+          for (let j = 0; j < 3; j++) diamond(c, p.trim, x - 3 + j * 2, -23 + (j % 2), 1);
+        if (heavy) {
+          box(c, p.dark, x - r, -22, r * 2, 1);
+          box(c, p.light, x - r + 1, -21, r * 2 - 3, 1);
+        }
+      }
+    }
+    if (part === 'headgear') helm(c, a, lean, -30, back, side);
+    if (part === 'headgear' && transformed) {
       for (const sign of [-1, 1])
         poly(c, p.glow, [
           [lean + sign * 3, -34],
@@ -599,17 +704,28 @@ export class KnightSprite {
     }
     const handX = -width - 1 + Math.round(pose.hand),
       handY = -16 - Math.round(pose.stretch);
-    armament(c, a, handX, handY, pose.angle + (back ? -0.13 : 0));
-    box(c, p.dark, handX - 1, handY, 4, 3);
-    box(c, p.light, handX - 1, handY, 3, 1);
+    if (part === 'weapon') {
+      armament(c, a, handX, handY, pose.angle + (back ? -0.13 : 0));
+      box(c, p.dark, handX - 1, handY, 4, 3);
+      box(c, p.light, handX - 1, handY, 3, 1);
+    }
     const shieldX = motion === 'brace' ? Math.max(0, width - 4) : width + 2;
-    shield(
-      c,
-      a,
-      shieldX + Math.round(pose.shield),
-      -15 + Math.round(Math.sin((frame / 12) * twoPi)),
-      motion === 'brace',
-    );
-    if (phase >= 2 && a.helmet === 'headless') sparkle(c, lean, -25 + (frame % 2), p.glow);
+    if (part === 'shield')
+      shield(
+        c,
+        a,
+        shieldX + Math.round(pose.shield),
+        -15 + Math.round(Math.sin((frame / 12) * twoPi)),
+        motion === 'brace',
+      );
+    if (part === 'aura') {
+      if (phase >= 2 && a.helmet === 'headless') sparkle(c, lean, -25 + (frame % 2), p.glow);
+      if (form === 'blessed') {
+        for (let i = 0; i < 9; i++) {
+          const t = (i * Math.PI) / 8;
+          box(c, i % 2 ? p.trim : p.glow, Math.cos(t) * 13, -35 - Math.sin(t) * 8, 1, 1);
+        }
+      }
+    }
   }
 }

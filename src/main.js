@@ -4,9 +4,11 @@ import { JOBS, EAST, WEST, CD, COST, slotNames } from './core/Classes.js';
 import { FirebaseSync } from './network/FirebaseSync.js';
 import { KnightTrial, RANKS } from './core/KnightTrial.js';
 import { createTrialPanel } from './KnightTrialPanel.js';
+import { KnightSprite } from './graphics/KnightSprite.js';
 
 const $ = (id) => document.getElementById(id),
   art = new PixelGenerator();
+const knightArt = new KnightSprite();
 const channels = { all: '전체', local: '지역', party: '파티', system: '시스템' };
 let channel = 'all',
   messages = [],
@@ -267,6 +269,10 @@ const engine = new GameEngine($('world'), $('labels'), art, sync, {
 });
 engine.trial = trial;
 let shownLoadout;
+let shownPortrait;
+function characterPortrait(job, rank = 'knight', phase = 1) {
+  return job === 'knight' ? knightArt.portrait(rank, phase) : art.portrait(job);
+}
 function drawTo(el, src) {
   const g = el.getContext('2d');
   g.clearRect(0, 0, el.width, el.height);
@@ -283,7 +289,8 @@ function prepareHud(p) {
       ? '동방 대륙 · 천하 중원'
       : '서양 대륙 · 아르카디아';
   $('map-name').textContent = p.east ? '청죽골 산문' : '은빛 성채 앞마당';
-  drawTo($('portrait'), art.portrait(p.job));
+  shownPortrait = [p.job, engine.knight?.rank || 'knight', engine.knight?.phase || 1].join('/');
+  drawTo($('portrait'), characterPortrait(p.job, engine.knight?.rank, engine.knight?.phase));
   autoUI(!!engine.auto);
   const knight = engine.knight;
   shownLoadout = knight?.loadout;
@@ -338,6 +345,11 @@ function prepareHud(p) {
 function hud() {
   if (!engine.p) return;
   const p = engine.p;
+  const portraitKey = [p.job, engine.knight?.rank || 'knight', engine.knight?.phase || 1].join('/');
+  if (portraitKey !== shownPortrait) {
+    shownPortrait = portraitKey;
+    drawTo($('portrait'), characterPortrait(p.job, engine.knight?.rank, engine.knight?.phase));
+  }
   if (shownLoadout !== engine.knight?.loadout) prepareHud(profile);
   if (trial) {
     $('job-name').textContent = RANKS[trial.s.rank].name;
@@ -364,8 +376,10 @@ function hud() {
       const skill = engine.knight.loadout[i],
         remaining = engine.knight.cooldowns.get(skill?.id) || 0;
       b.querySelector('.cool').style.height =
-        Math.min(100, (100 * remaining) / Math.max(0.1, engine.knight.cooldown(skill || { cd: 0 }))) +
-        '%';
+        Math.min(
+          100,
+          (100 * remaining) / Math.max(0.1, engine.knight.cooldown(skill || { cd: 0 })),
+        ) + '%';
     } else
       b.querySelector('.cool').style.height =
         Math.max(0, (100 * (engine.cool[i] - Date.now())) / (CD[i] * 1000)) + '%';
@@ -392,7 +406,7 @@ function choose(east, job) {
   }
   $('selected-job').textContent = JOBS[draftJob].name;
   $('job-desc').textContent = JOBS[draftJob].role;
-  drawTo($('preview'), art.portrait(draftJob));
+  drawTo($('preview'), characterPortrait(draftJob));
 }
 function openDialog(id) {
   engine.keys.clear();
@@ -523,6 +537,10 @@ $('knight-trial').onclick = () => {
     save();
     location.assign(trialUrl(true));
   }
+};
+$('knight-art').onclick = () => {
+  save();
+  location.assign(new URL('./knight-viewer.html', location.href).href);
 };
 if (trial) {
   $('create').hidden = true;

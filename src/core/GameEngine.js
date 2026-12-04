@@ -86,6 +86,7 @@ export class GameEngine {
     this.netTick = 0;
     this.hudTick = 0;
     this.knight = null;
+    this.knightVisual = null;
     this.knightField = this.trial ? new KnightField(this, save.knight) : null;
     this.view.center(this);
     this.view.draw(this);
@@ -306,6 +307,38 @@ export class GameEngine {
       this.attackUntil = t + 250;
     }
     p.mp -= cost;
+    if (p.job === 'knight') {
+      const states = [
+        'attack',
+        'attack',
+        'attack',
+        'guard',
+        'run',
+        'ultimate',
+        'channel',
+        'phaseShift',
+        'channel',
+        'channel',
+      ];
+      const skills = [
+        '',
+        '강타',
+        '회전 베기',
+        '방패 올리기',
+        '',
+        '기사단의 결의',
+        '집중',
+        '귀환',
+        '체력 회복',
+        '기력 회복',
+      ];
+      this.knightVisual = {
+        state: states[i],
+        skill: skills[i],
+        at: t,
+        target: target ? { x: target.x, y: target.y } : null,
+      };
+    }
     this.cool[i] = t + CD[i] * 1000;
     this.lastUse = t + 220;
     this.events.sound(i >= 6 ? 'item' : 'skill');
@@ -429,6 +462,7 @@ export class GameEngine {
         this.chasing = false;
         this.hiddenUntil = now() + 5000;
         this.events.log('거점에서 부활했습니다.');
+        if (p.job === 'knight') this.knightVisual = { state: 'revive', at: now() };
       }
     }
     if (r.xp && (!this.trial || p.level < this.trial.maxTrainingLevel)) {

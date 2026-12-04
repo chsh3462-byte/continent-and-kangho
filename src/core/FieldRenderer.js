@@ -1,5 +1,6 @@
 import { MONSTERS, clamp } from './Classes.js';
 import { CharacterAnimator } from '../graphics/CharacterAnimator.js';
+import { oval } from '../graphics/PixelGenerator.js';
 
 export class FieldRenderer {
   constructor(canvas, labels, art) {
@@ -7,21 +8,23 @@ export class FieldRenderer {
     this.g = canvas.getContext('2d', { alpha: false });
     this.l = labels.getContext('2d');
     this.knightAnimator = new CharacterAnimator();
+    this.actorAnimators = new Map();
     this.reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
     this.resize();
     this.observer = new ResizeObserver(() => this.resize());
-    this.observer.observe(canvas);
+    this.observer.observe(canvas.parentElement);
   }
   resize() {
-    const w = Math.max(1, this.canvas.clientWidth),
-      h = Math.max(1, this.canvas.clientHeight);
-    const scale = clamp(Math.min(w / 585, h / 298), 1.28, 3.5);
-    this.canvas.width = Math.min(960, Math.round(w / scale));
-    this.canvas.height = Math.min(640, Math.round(h / scale));
+    const w = Math.max(1, this.canvas.parentElement.clientWidth),
+      h = Math.max(1, this.canvas.parentElement.clientHeight);
+    const scale = clamp(Math.round(Math.min(w / 585, h / 298)), 1, 8);
+    this.canvas.width = Math.ceil(w / scale);
+    this.canvas.height = Math.ceil(h / scale);
+    this.canvas.style.width = this.canvas.width * scale + 'px';
+    this.canvas.style.height = this.canvas.height * scale + 'px';
     this.labels.width = w;
     this.labels.height = h;
-    this.sx = w / this.canvas.width;
-    this.sy = h / this.canvas.height;
+    this.sx = this.sy = scale;
     this.g.imageSmoothingEnabled = false;
   }
   center(engine) {
@@ -30,10 +33,14 @@ export class FieldRenderer {
     this.marker = null;
     this.knightAnimator.previous = null;
     this.knightAnimator.transition = null;
+    this.actorAnimators.clear();
   }
   coordinates(clientX, clientY) {
     const r = this.canvas.getBoundingClientRect();
-    return { x: (clientX - r.left) / this.sx + this.left, y: (clientY - r.top) / this.sy + this.top };
+    return {
+      x: (clientX - r.left) / this.sx + this.left,
+      y: (clientY - r.top) / this.sy + this.top,
+    };
   }
   draw(e) {
     const { g, l, canvas, labels } = this,
@@ -44,7 +51,10 @@ export class FieldRenderer {
       h = canvas.height;
     this.cameraX += (p.x - this.cameraX) * 0.17;
     this.cameraY += (p.y - this.cameraY) * 0.17;
-    const knightFrame = e.knight ? this.knightAnimator.sample(p, e.knight, t) : null;
+    const knightData =
+      e.knight ||
+      (p.job === 'knight' ? { rank: 'knight', phase: 1, visual: e.knightVisual } : null);
+    const knightFrame = knightData ? this.knightAnimator.sample(p, knightData, t) : null;
     const camera = this.knightAnimator.camera(knightFrame, this.reducedMotion?.matches);
     this.left = Math.round(clamp(this.cameraX - w * 0.5 + camera.dx, 0, map.width - w));
     this.top = Math.round(clamp(this.cameraY - h * 0.57 + camera.dy, 0, map.height - h));
@@ -64,6 +74,7 @@ export class FieldRenderer {
       visible(v.x, v.y, Math.max(v.image.height, v.image.width / 2)),
     );
     const actors = [];
+    const activeAnimators = new Set();
     const actor = (body, kind, x, y, id, hero = false) => {
       if (!visible(x, y)) return;
       const mon = Object.hasOwn(MONSTERS, kind),
@@ -73,9 +84,31 @@ export class FieldRenderer {
           : mon && kind === 'slime'
             ? Math.floor(t / 480) % 2
             : 0;
-      const sprite =
-        hero && knightFrame ? knightFrame.sprite : this.art.actor(kind, body.dir, frame, p.east);
-      const entry = { x, y, image: sprite, body, kind, id, hero, mon };
+      let animator = hero && knightFrame ? this.knightAnimator : null;
+      const artData = hero ? knightData : { rank: 'knight', phase: 1 };
+      const artBody = hero ? body : { ...body, x, y };
+      if (!hero && kind === 'knight') {
+        const key = id || body;
+        activeAnimators.add(key);
+        if (!this.actorAnimators.has(key)) this.actorAnimators.set(key, new CharacterAnimator());
+        animator = this.actorAnimators.get(key);
+      }
+      const artFrame = hero ? knightFrame : animator?.sample(artBody, artData, t);
+      const sprite = artFrame?.sprite || this.art.actor(kind, body.dir, frame, p.east);
+      const entry = {
+        x,
+        y,
+        image: sprite,
+        body,
+        kind,
+        id,
+        hero,
+        mon,
+        animator,
+        artData,
+        artBody,
+        artFrame,
+      };
       items.push(entry);
       actors.push(entry);
     };
@@ -93,6 +126,8 @@ export class FieldRenderer {
     }
     for (const d of e.drops) if (visible(d.x, d.y)) items.push({ x: d.x, y: d.y, drop: true });
     actor(p, p.job, p.x, p.y, e.sync.id, true);
+    for (const key of this.actorAnimators.keys())
+      if (!activeAnimators.has(key)) this.actorAnimators.delete(key);
     items.sort((a, b) => a.y - b.y);
     for (const v of items) {
       const x = Math.round(v.x),
@@ -118,10 +153,7 @@ export class FieldRenderer {
         continue;
       }
       if (v.body) {
-        g.fillStyle = '#23342755';
-        g.beginPath();
-        g.ellipse(x, y - 1, 10, 3, 0, 0, Math.PI * 2);
-        g.fill();
+        oval(g, '#23342755', x, y - 1, 10, 3);
         if (v.hero || v.id === e.target) {
           g.strokeStyle = v.hero ? '#fff0ac' : '#ffb09d';
           g.lineWidth = 1;
@@ -132,7 +164,7 @@ export class FieldRenderer {
         if (v.hero && e.hiddenUntil > t) g.globalAlpha = 0.48;
       }
       const attack = v.body?.state === 'attack' ? 1 : 0;
-      if (v.hero && knightFrame) this.knightAnimator.draw(g, p, e.knight, t, knightFrame);
+      if (v.animator && v.artFrame) v.animator.draw(g, v.artBody, v.artData, t, v.artFrame);
       else g.drawImage(v.image, x - Math.floor(v.image.width / 2), y - v.image.height - attack);
       g.globalAlpha = 1;
     }

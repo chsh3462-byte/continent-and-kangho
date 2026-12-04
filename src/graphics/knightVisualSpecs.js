@@ -4,6 +4,7 @@ export const AnimState = Object.freeze({
   walk: 'walk',
   run: 'run',
   attack: 'attack',
+  skill: 'skill',
   hurt: 'hurt',
   guard: 'guard',
   pray: 'pray',
@@ -138,7 +139,10 @@ export const knightVisualSpecs = {
       용인화: ultimate('roar', 'flame', 'ripple'),
       '용의 축복': ultimate('salute', 'blessing', 'pillar'),
     },
-    { 용인화: { form: 'drake', aura: 'flame' }, '용의 축복': { form: 'blessed', aura: 'blessing' } },
+    {
+      용인화: { form: 'drake', aura: 'flame' },
+      '용의 축복': { form: 'blessed', aura: 'blessing' },
+    },
   ),
   dragonLord: visual(
     '용기사단장',
@@ -151,7 +155,10 @@ export const knightVisualSpecs = {
       '진·용인화': ultimate('roar', 'dragon', 'flame', 'storm'),
       '진·용의 축복': ultimate('salute', 'dragon', 'blessing', 'storm'),
     },
-    { 용인화: { form: 'drake', aura: 'flame' }, '용의 축복': { form: 'blessed', aura: 'blessing' } },
+    {
+      용인화: { form: 'drake', aura: 'flame' },
+      '용의 축복': { form: 'blessed', aura: 'blessing' },
+    },
   ),
   juggernaut: visual(
     '저거너트',
