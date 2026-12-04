@@ -1,5 +1,5 @@
 import { PixelGenerator } from './graphics/PixelGenerator.js';
-import { GameEngine } from './core/GameEngine.js?v=knight-trial-1';
+import { GameEngine } from './core/GameEngine.js?v=calador-2';
 import { JOBS, EAST, WEST, CD, COST, slotNames } from './core/Classes.js';
 import { FirebaseSync } from './network/FirebaseSync.js';
 import { KnightTrial, RANKS } from './core/KnightTrial.js';
@@ -263,16 +263,10 @@ const engine = new GameEngine($('world'), $('labels'), art, sync, {
   sound: tone,
   inputBlocked,
   trialPaused: () => trialPanel?.dialog.open,
+  previewActive: () => trialPanel?.previewActive(),
 });
 engine.trial = trial;
-function trialLabel(name, i) {
-  if (!trial) return name;
-  if (i === 5 && trial.ultimate) return trial.ultimate;
-  if (i === 6 && trial.holy) return '기도';
-  if (i === 6 && trial.s.rank === 'black') return '마기 흡수';
-  if (i === 9 && trial.holy) return '마나 물약 · 성기사 계열 사용 불가';
-  return name;
-}
+let shownLoadout;
 function drawTo(el, src) {
   const g = el.getContext('2d');
   g.clearRect(0, 0, el.width, el.height);
@@ -283,29 +277,50 @@ function prepareHud(p) {
   $('char-name').textContent = p.name;
   $('job-name').textContent = JOBS[p.job].name;
   $('resource').textContent = p.east ? '내공' : 'MP';
-  $('realm').textContent = p.east ? '동방 대륙 · 천하 중원' : '서양 대륙 · 아르카디아';
+  $('realm').textContent = trial
+    ? '서양 대륙 · 칼라도르'
+    : p.east
+      ? '동방 대륙 · 천하 중원'
+      : '서양 대륙 · 아르카디아';
   $('map-name').textContent = p.east ? '청죽골 산문' : '은빛 성채 앞마당';
   drawTo($('portrait'), art.portrait(p.job));
-  autoUI(false);
+  autoUI(!!engine.auto);
+  const knight = engine.knight;
+  shownLoadout = knight?.loadout;
   $('slots').replaceChildren();
   slotNames(p.job).forEach((name, i) => {
-    name = trialLabel(name, i);
+    const skill = knight?.loadout[i];
     const b = document.createElement('button'),
       key = (i + 1) % 10;
     b.className = 'slot';
-    b.title =
-      key +
-      ' · ' +
-      name +
-      (COST[i] || (trial?.s.rank === 'death' && i === 0)
-        ? ' · ' +
-          (trial?.resource ?? (p.east ? '내공' : 'MP')) +
-          ' ' +
-          (COST[i] + (trial?.s.rank === 'death' && [0, 1, 2, 5].includes(i) ? 4 : 0))
-        : '') +
-      ' · 재사용 ' +
-      CD[i] +
-      '초';
+    if (knight) {
+      b.disabled = !skill || skill.shape === 'passive';
+      name = skill?.name ?? '빈 슬롯';
+      b.title =
+        key +
+        ' · ' +
+        name +
+        (skill?.shape === 'passive'
+          ? ' · 지속 효과'
+          : skill
+            ? ' · ' +
+              knight.resourceLabel +
+              ' ' +
+              skill.cost +
+              ' · 기본 재사용 ' +
+              knight.cooldown(skill).toFixed(1) +
+              '초'
+            : '');
+    } else {
+      b.title =
+        key +
+        ' · ' +
+        name +
+        (COST[i] ? ' · ' + (p.east ? '내공 ' : 'MP ') + COST[i] : '') +
+        ' · 재사용 ' +
+        CD[i] +
+        '초';
+    }
     b.setAttribute('aria-label', b.title);
     const c = document.createElement('canvas');
     c.width = c.height = 24;
@@ -323,17 +338,19 @@ function prepareHud(p) {
 function hud() {
   if (!engine.p) return;
   const p = engine.p;
+  if (shownLoadout !== engine.knight?.loadout) prepareHud(profile);
   if (trial) {
     $('job-name').textContent = RANKS[trial.s.rank].name;
-    $('resource').textContent = trial.resource;
+    $('resource').textContent = engine.knight?.resourceLabel || trial.resource;
   }
   $('level').textContent = 'Lv. ' + p.level;
   for (const [name, max] of [
     ['hp', p.maxHp],
-    ['mp', p.maxMp],
+    ['mp', engine.knight?.resourceMax ?? p.maxMp],
   ]) {
-    $(name + '-value').textContent = Math.ceil(p[name]) + ' / ' + max;
-    $(name + '-fill').style.width = (100 * p[name]) / max + '%';
+    const value = name === 'mp' && engine.knight ? engine.knight.resource : p[name];
+    $(name + '-value').textContent = Math.ceil(value) + ' / ' + max;
+    $(name + '-fill').style.width = (100 * value) / Math.max(1, max) + '%';
   }
   const exp = p.xp / p.level;
   $('exp-fill').style.width = exp + '%';
@@ -343,8 +360,15 @@ function hud() {
   if (!$('map-content').hidden)
     engine.map.drawMinimap($('minimap').getContext('2d'), p.x, p.y, engine.remotes.values());
   Array.from($('slots').children).forEach((b, i) => {
-    b.querySelector('.cool').style.height =
-      Math.max(0, (100 * (engine.cool[i] - Date.now())) / (CD[i] * 1000)) + '%';
+    if (engine.knight) {
+      const skill = engine.knight.loadout[i],
+        remaining = engine.knight.cooldowns.get(skill?.id) || 0;
+      b.querySelector('.cool').style.height =
+        Math.min(100, (100 * remaining) / Math.max(0.1, engine.knight.cooldown(skill || { cd: 0 }))) +
+        '%';
+    } else
+      b.querySelector('.cool').style.height =
+        Math.max(0, (100 * (engine.cool[i] - Date.now())) / (CD[i] * 1000)) + '%';
     if (i >= 8) b.lastChild.textContent = p.pots[i - 8];
   });
 }
@@ -503,6 +527,26 @@ $('knight-trial').onclick = () => {
 if (trial) {
   $('create').hidden = true;
   trialPanel = createTrialPanel(trial, {
+    lab: {
+      getController: () => engine.knight,
+      getPlayer: () => engine.p,
+      getTarget: () => engine.knightField?.dummy,
+      select: (config) => engine.knightField?.select(config),
+      cast: (slot) => engine.knightField?.cast(slot, true),
+      incoming: (part, lethal = false) => engine.knightField?.incoming(part, lethal),
+      motion: (state, skill = '') => engine.knight?.pose(state, skill, engine.knightField.dummy),
+      target: (type) => engine.knightField?.setTarget(type),
+      control: (type) => engine.knight?.control(type),
+      startCombat: () => {
+        const f = engine.knightField;
+        if (!f) return;
+        f.labCombat = !f.labCombat;
+        if (f.labCombat) f.controller.combat = 6;
+        f.controller.log(f.labCombat ? '모의 교전 시작' : '모의 교전 중지');
+        return f.labCombat;
+      },
+      combatActive: () => !!engine.knightField?.labCombat,
+    },
     onLeave() {
       save();
       location.assign(trialUrl(false));
@@ -518,15 +562,17 @@ if (trial) {
       const label = promote ? RANKS[id].name : trial.actions().find((a) => a.id === id)?.label;
       if (!(promote ? trial.advance(id) : trial.act(id))) return;
       const p = engine.p;
-      if (p.level !== trial.s.level) {
-        p.level = trial.s.level;
-        p.xp = 0;
-        p.maxHp = JOBS.knight.hp + (p.level - 1) * 9;
-        p.maxMp = JOBS.knight.mp + (p.level - 1) * 4;
-        p.hp = p.maxHp;
-        p.mp = p.maxMp;
-      }
       const changed = before !== trial.s.rank;
+      if (changed) {
+        engine.knightField.configure({ statLevel: trial.s.statLevel });
+      }
+      if (p.level !== trial.s.level || changed) {
+        p.xp = 0;
+        engine.knight.level = trial.s.level;
+        engine.knight.refresh();
+        engine.knight.heal(engine.knight.maxHp);
+        engine.knight.syncVitals();
+      }
       const msg = changed ? RANKS[trial.s.rank].name + ' 전직 완료' : label;
       if (changed) {
         engine.setAuto(false);

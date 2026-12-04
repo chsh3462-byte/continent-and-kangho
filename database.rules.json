@@ -1,0 +1,160 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "chat": {
+      "global": {
+        ".read": "auth != null",
+        "$message": {
+          ".write": "auth != null && !data.exists() && newData.exists() && root.child('maps').child(newData.child('mapId').val()).child('players').child(auth.uid).exists()",
+          ".validate": "newData.hasChildren(['actorId','mapId','name','text','channel','at']) && newData.child('actorId').val() == auth.uid && newData.child('channel').val() == 'all' && newData.child('name').val() == root.child('maps').child(newData.child('mapId').val()).child('players').child(auth.uid).child('name').val() && newData.child('at').val() == now",
+          "actorId": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 128"
+          },
+          "mapId": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 80"
+          },
+          "name": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 24"
+          },
+          "text": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 180"
+          },
+          "channel": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 10"
+          },
+          "at": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": "false"
+          }
+        }
+      }
+    },
+    "maps": {
+      "$map": {
+        "players": {
+          ".read": "auth != null",
+          "$uid": {
+            ".write": "auth != null && $uid == auth.uid",
+            ".validate": "newData.hasChildren(['name','job','east','partyId','joinedAt','x','y','dir','state'])",
+            "name": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 24"
+            },
+            "job": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20"
+            },
+            "east": {
+              ".validate": "newData.isBoolean()"
+            },
+            "partyId": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 128"
+            },
+            "joinedAt": {
+              ".validate": "newData.isNumber() && ((!data.exists() && newData.val() == now) || newData.val() == data.val())"
+            },
+            "x": {
+              ".validate": "newData.isNumber() && newData.val() >= -100000 && newData.val() <= 100000"
+            },
+            "y": {
+              ".validate": "newData.isNumber() && newData.val() >= -100000 && newData.val() <= 100000"
+            },
+            "dir": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 7"
+            },
+            "state": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 16"
+            },
+            "$other": {
+              ".validate": "false"
+            }
+          }
+        },
+        "hostId": {
+          ".read": "auth != null",
+          ".write": "auth != null && root.child('maps').child($map).child('players').child(auth.uid).exists() && newData.val() == auth.uid && (!data.exists() || data.val() == auth.uid || !root.child('maps').child($map).child('players').child(data.val()).exists() || root.child('maps').child($map).child('players').child(auth.uid).child('joinedAt').val() < root.child('maps').child($map).child('players').child(data.val()).child('joinedAt').val() || (root.child('maps').child($map).child('players').child(auth.uid).child('joinedAt').val() == root.child('maps').child($map).child('players').child(data.val()).child('joinedAt').val() && auth.uid < data.val()))"
+        },
+        "world": {
+          ".read": "auth != null",
+          ".write": "auth != null && root.child('maps').child($map).child('players').child(auth.uid).exists() && root.child('maps').child($map).child('hostId').val() == auth.uid"
+        },
+        "commands": {
+          ".read": "auth != null && root.child('maps').child($map).child('players').child(auth.uid).exists() && root.child('maps').child($map).child('hostId').val() == auth.uid",
+          "$id": {
+            ".write": "(auth != null && root.child('maps').child($map).child('players').child(auth.uid).exists() && !data.exists() && newData.child('actorId').val() == auth.uid) || (auth != null && root.child('maps').child($map).child('players').child(auth.uid).exists() && root.child('maps').child($map).child('hostId').val() == auth.uid && !newData.exists())",
+            ".validate": "newData.hasChildren(['actorId','at','type']) && newData.child('at').val() == now && (newData.child('type').val() == 'attack' || newData.child('type').val() == 'loot')"
+          }
+        },
+        "rewards": {
+          "$uid": {
+            ".read": "auth != null && auth.uid == $uid",
+            "$id": {
+              ".write": "(auth != null && root.child('maps').child($map).child('players').child(auth.uid).exists() && root.child('maps').child($map).child('hostId').val() == auth.uid && !data.exists() && root.child('maps').child($map).child('players').child($uid).exists()) || (auth != null && auth.uid == $uid && !newData.exists())"
+            }
+          }
+        },
+        "chat": {
+          ".read": "auth != null && root.child('maps').child($map).child('players').child(auth.uid).exists()",
+          "$message": {
+            ".write": "auth != null && root.child('maps').child($map).child('players').child(auth.uid).exists() && !data.exists() && newData.exists() && root.child('maps').child(newData.child('mapId').val()).child('players').child(auth.uid).exists()",
+            ".validate": "newData.hasChildren(['actorId','mapId','name','text','channel','at']) && newData.child('actorId').val() == auth.uid && newData.child('channel').val() == 'local' && newData.child('name').val() == root.child('maps').child(newData.child('mapId').val()).child('players').child(auth.uid).child('name').val() && newData.child('at').val() == now && newData.child('mapId').val() == $map",
+            "actorId": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 128"
+            },
+            "mapId": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 80"
+            },
+            "name": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 24"
+            },
+            "text": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 180"
+            },
+            "channel": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 10"
+            },
+            "at": {
+              ".validate": "newData.isNumber()"
+            },
+            "$other": {
+              ".validate": "false"
+            }
+          }
+        },
+        "parties": {
+          "$party": {
+            "chat": {
+              ".read": "auth != null && root.child('maps').child($map).child('players').child(auth.uid).exists() && root.child('maps').child($map).child('players').child(auth.uid).child('partyId').val() == $party",
+              "$message": {
+                ".write": "auth != null && root.child('maps').child($map).child('players').child(auth.uid).exists() && !data.exists() && newData.exists() && root.child('maps').child(newData.child('mapId').val()).child('players').child(auth.uid).exists() && root.child('maps').child($map).child('players').child(auth.uid).child('partyId').val() == $party",
+                ".validate": "newData.hasChildren(['actorId','mapId','name','text','channel','at']) && newData.child('actorId').val() == auth.uid && newData.child('channel').val() == 'party' && newData.child('name').val() == root.child('maps').child(newData.child('mapId').val()).child('players').child(auth.uid).child('name').val() && newData.child('at').val() == now && newData.child('mapId').val() == $map",
+                "actorId": {
+                  ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 128"
+                },
+                "mapId": {
+                  ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 80"
+                },
+                "name": {
+                  ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 24"
+                },
+                "text": {
+                  ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 180"
+                },
+                "channel": {
+                  ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 10"
+                },
+                "at": {
+                  ".validate": "newData.isNumber()"
+                },
+                "$other": {
+                  ".validate": "false"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

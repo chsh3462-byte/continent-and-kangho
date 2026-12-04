@@ -1,4 +1,5 @@
 import { JOBS, MONSTERS, COST, CD, distance, facing, clamp, safeJob } from './Classes.js';
+import { KnightField } from './KnightField.js';
 import { Navigation } from './Navigation.js';
 import { WorldMap } from '../graphics/WorldMap.js';
 import { FieldRenderer } from './FieldRenderer.js';
@@ -84,6 +85,8 @@ export class GameEngine {
     this.seenFx = new Set();
     this.netTick = 0;
     this.hudTick = 0;
+    this.knight = null;
+    this.knightField = this.trial ? new KnightField(this, save.knight) : null;
     this.view.center(this);
     this.view.draw(this);
     await this.sync.join(this.mapId, this.p);
@@ -94,7 +97,15 @@ export class GameEngine {
   }
   snapshot() {
     const { level, hp, mp, xp, gold, pots } = this.p;
-    return { level, hp, mp, xp, gold, pots };
+    return {
+      level,
+      hp,
+      mp,
+      xp,
+      gold,
+      pots,
+      ...(this.knight ? { knight: this.knight.snapshot() } : {}),
+    };
   }
   frame(t) {
     this.timer = requestAnimationFrame(this.frame);
@@ -138,6 +149,11 @@ export class GameEngine {
       this.bubbles.set(msg.actorId, { text: msg.text, until: msg.at + 5500 });
   }
   move(body, dx, dy) {
+    if (body === this.p && this.knight) {
+      if (!this.knight.canMove) return false;
+      dx *= this.knight.stats.moveSpeed;
+      dy *= this.knight.stats.moveSpeed;
+    }
     const beforeX = body.x,
       beforeY = body.y;
     if (dx && !this.map.blocked(body.x + dx, body.y)) body.x += dx;
@@ -212,18 +228,17 @@ export class GameEngine {
     this.events.auto(value);
   }
   use(i, silent = false) {
+    if (this.ready && this.knightField) return this.knightField.cast(i, false, silent);
     if (!this.ready || now() < this.cool[i] || now() < this.lastUse) return false;
     const p = this.p,
       j = JOBS[p.job],
       t = now(),
-      cost = COST[i] + (this.trial?.s.rank === 'death' && [0, 1, 2, 5].includes(i) ? 4 : 0);
+      cost = COST[i];
     const fail = (msg) => {
       if (!silent) this.notify(msg);
       return false;
     };
     if (p.mp < cost) return fail('기력이 부족합니다.');
-    if (this.trial?.holy && (i === 9 || (i === 6 && !(this.combatUntil > t))))
-      return fail('신성력은 교전 중 7번 기도로 충전합니다.');
     let target = this.selected() || this.nearest();
     if ([0, 1, 5].includes(i)) {
       if (!target) return fail('공격할 대상이 없습니다.');
@@ -257,15 +272,13 @@ export class GameEngine {
     } else if (i === 6) {
       if (p.mp >= p.maxMp - 0.01) return fail('기력이 가득 찼습니다.');
       p.mp = Math.min(p.maxMp, p.mp + p.maxMp * 0.22);
-      this.localFx(this.trial?.holy ? '기도' : '집중', '#aed9ff');
-      this.trial?.onAbsorb();
+      this.localFx('집중', '#aed9ff');
     } else if (i === 4) {
       const angle = (p.dir * Math.PI) / 4;
       for (let n = 0; n < 24; n++) this.move(p, -Math.sin(angle) * 2, Math.cos(angle) * 2);
       this.localFx('신속', j.color);
       this.path = [];
     } else if (i === 3) {
-      this.trial?.onGuard();
       if (['priest', 'healer'].includes(p.job)) {
         p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.4);
         this.localFx('치유', '#c4f4ad');
@@ -282,11 +295,6 @@ export class GameEngine {
         this.target = target.id;
       }
       this.combatUntil = t + 6000;
-      if (i === 5 && this.trial?.ultimate === '용의 축복') {
-        p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.25);
-        this.guardUntil = t + 4500;
-        this.localFx('용의 축복', '#a6ecc9');
-      }
       this.sync.command({
         type: 'attack',
         slot: i,
@@ -346,14 +354,8 @@ export class GameEngine {
       const hit = Math.round(
         (j.power + clamp(Number(cmd.level) || 1, 1, 999) * 1.2 + Math.random() * 4) *
           (i === 0 ? 1 : i === 2 ? 1.4 : 1.85) *
-          (crit ? 1.6 : 1) *
-          (this.trial?.power ?? 1) *
-          (i === 5 && this.trial?.ultimate === '용인화' ? 1.8 : 1),
+          (crit ? 1.6 : 1),
       );
-      if (this.trial?.lifeSteal && i > 0) {
-        this.p.hp = Math.min(this.p.maxHp, this.p.hp + Math.ceil(Math.min(m.hp, hit) * 0.25));
-        this.trial.onDrain();
-      }
       m.hp = Math.max(0, m.hp - hit);
       m.aggro = cmd.actorId;
       this.battleFx(
@@ -399,24 +401,25 @@ export class GameEngine {
       until: now() + 50000,
     };
     this.drops.push(d);
-    this.sync.reward(actorId, { xp: MONSTERS[m.kind].xp, kind: m.kind });
+    this.sync.reward(actorId, {
+      xp: MONSTERS[m.kind].xp,
+      kind: m.kind,
+      enemyType: m.type || 'normal',
+    });
   }
   reward(r) {
     const p = this.p;
-    if (r.hpLoss && now() > this.hiddenUntil) {
+    if (this.knight && r.hpLoss) {
+      this.knight.damageTaken(r.hpLoss, {
+        source: this.monsters.find((m) => m.id === r.attackerId),
+        part: r.part || 'body',
+      });
+    } else if (r.hpLoss && now() > this.hiddenUntil) {
       this.combatUntil = now() + 6000;
       const loss = Math.ceil(r.hpLoss * (now() < this.guardUntil ? 0.35 : 1));
       p.hp -= loss;
-      this.trial?.onDamage(loss);
-      if (p.hp <= 0 && this.trial?.s.rank === 'dullahan' && this.trial.s.revivals < 3) {
-        this.trial.s.revivals++;
-        p.hp = Math.ceil(p.maxHp * (1 - this.trial.s.revivals * 0.2));
-        this.hiddenUntil = now() + 1800;
-        this.localFx(this.trial.s.revivals + '단계 부활', '#bcc1ff');
-      }
       this.localFx('−' + loss, '#ff9980');
       if (p.hp <= 0) {
-        if (this.trial) this.trial.s.revivals = 0;
         p.hp = p.maxHp;
         p.mp = p.maxMp;
         Object.assign(p, this.map.spawn);
@@ -428,24 +431,26 @@ export class GameEngine {
         this.events.log('거점에서 부활했습니다.');
       }
     }
-    if (r.xp && this.trial?.s.rank === 'death') {
-      p.mp = Math.min(p.maxMp, p.mp + 12);
-      this.localFx('영혼 강탈', '#c5a0ef');
-    }
     if (r.xp && (!this.trial || p.level < this.trial.maxTrainingLevel)) {
-      if (this.trial?.s.rank === 'inquisitor') this.trial.s.pure = false;
       p.xp += r.xp;
       this.events.log(
         (MONSTERS[r.kind]?.[p.east ? 'east' : 'name'] || '몬스터') + ' 처치 · 경험치 +' + r.xp,
       );
-      while (p.xp >= p.level * 100) {
+      while (p.xp >= p.level * 100 && (!this.trial || p.level < this.trial.maxTrainingLevel)) {
         p.xp -= p.level * 100;
         p.level++;
-        this.trial?.levelTo(p.level, '필드');
-        p.maxHp += 9;
-        p.maxMp += 4;
-        p.hp = p.maxHp;
-        p.mp = p.maxMp;
+        this.trial?.levelTo(p.level, r.enemyType === 'demon' ? '마족' : '필드');
+        if (this.knight) {
+          this.knight.level = p.level;
+          this.knight.refresh();
+          this.knight.heal(this.knight.maxHp);
+          this.knight.syncVitals();
+        } else {
+          p.maxHp += 9;
+          p.maxMp += 4;
+          p.hp = p.maxHp;
+          p.mp = p.maxMp;
+        }
         this.localFx('레벨 업!', '#ffdc71');
         this.notify('레벨 ' + p.level + ' 달성');
       }
@@ -469,7 +474,10 @@ export class GameEngine {
     if (this.auto && p.hp < p.maxHp * 0.5) {
       if (!this.use(8, true)) this.use(3, true);
     }
-    if (this.auto && p.mp < p.maxMp * 0.25) {
+    if (
+      this.auto &&
+      (this.knight ? this.knight.resource < this.knight.resourceMax * 0.35 : p.mp < p.maxMp * 0.25)
+    ) {
       if (!this.use(9, true)) this.use(6, true);
     }
     const drop = this.auto
@@ -489,7 +497,9 @@ export class GameEngine {
     }
     const goal = drop || m;
     const preferred = this.queued ?? 0,
-      range = drop ? 9 : j.range + (preferred === 5 ? 24 : 0) - 3;
+      range = drop
+        ? 9
+        : (this.knight?.loadout[preferred]?.range || j.range + (preferred === 5 ? 24 : 0)) - 3;
     if (distance(p, goal) > range) {
       if (t >= this.planAt) {
         this.path = this.nav.route(p, { x: goal.x, y: goal.y });
@@ -501,7 +511,7 @@ export class GameEngine {
     this.path = [];
     if (drop) return;
     if (this.auto) {
-      for (const i of [2, 1, 5, 0]) if (this.use(i, true)) break;
+      for (const i of this.knight ? [5, 1, 2, 3, 0] : [2, 1, 5, 0]) if (this.use(i, true)) break;
     } else if (this.use(preferred, true)) {
       this.queued = null;
     }
@@ -509,18 +519,30 @@ export class GameEngine {
   hostAI(dt) {
     const t = now(),
       actors = [
-        { id: this.sync.id, body: this.p },
+        { id: this.sync.id, body: this.knight?.head || this.p },
         ...Array.from(this.remotes, ([id, body]) => ({ id, body })),
       ];
     for (const m of this.monsters) {
       if (!m.hp) {
         if (t >= m.deadUntil) {
-          m.hp = MONSTERS[m.kind].hp;
+          m.hp = m.maxHp || MONSTERS[m.kind].hp;
+          m.knightEffects = {};
+          m.knightDebuffs = {};
+          m.knightCC = null;
+          m.brandStacks = 0;
           m.x = m.homeX;
           m.y = m.homeY;
           m.state = 'idle';
           m.aggro = '';
           this.ai.delete(m.id);
+        }
+        continue;
+      }
+      if (m.knightCC && m.knightCC !== 'root') {
+        m.state = 'idle';
+        if (m.knightCC === 'fear') {
+          const d = Math.max(1, distance(m, this.p));
+          this.move(m, ((m.x - this.p.x) / d) * 18 * dt, ((m.y - this.p.y) / d) * 18 * dt);
         }
         continue;
       }
@@ -545,18 +567,24 @@ export class GameEngine {
         m.aggro = enemy.id;
         const d = distance(m, enemy.body);
         if (d > 18) {
+          if (m.knightCC === 'root') continue;
           if (t >= ai.plan) {
             ai.route = this.nav.route(m, enemy.body).map((q) => ({ x: q.x, y: q.y }));
             ai.plan = t + 800;
           }
-          this.follow(m, ai.route, 27, dt);
+          this.follow(m, ai.route, 27 * (1 - (m.knightDebuffs?.slow || 0)), dt);
         } else if (t > ai.hit) {
           ai.hit = t + 1900;
           m.dir = facing(enemy.body.x - m.x, enemy.body.y - m.y);
-          this.sync.reward(enemy.id, { hpLoss: MONSTERS[m.kind].damage });
+          this.sync.reward(enemy.id, {
+            hpLoss: m.atk || MONSTERS[m.kind].damage,
+            attackerId: m.id,
+            part: enemy.body === this.knight?.head ? 'head' : 'body',
+          });
         }
       } else {
         m.aggro = '';
+        if (m.knightCC === 'root') continue;
         if (t >= ai.wander) {
           ai.wander = t + 2500 + Math.random() * 4700;
           const goal = {
@@ -594,7 +622,15 @@ export class GameEngine {
       if (this.keys.has(' ')) this.use(0);
     }
     if (this.attackUntil > t && p.state === 'idle') p.state = 'attack';
-    if (this.trial && this.events.trialPaused?.()) return;
+    if (this.knightField) {
+      const paused = !!this.events.trialPaused?.();
+      this.knightField.tick(dt, paused);
+      if (paused) {
+        this.effects = this.effects.filter((e) => t - e.at < 850);
+        this.fxHistory = this.fxHistory.filter((e) => t - e.at < 1000).slice(-24);
+        return;
+      }
+    }
     if (this.sync.isHost) this.hostAI(dt);
     if (t >= this.lootAt) {
       const drop = this.drops.find((d) => distance(p, d) <= 13);
@@ -603,8 +639,7 @@ export class GameEngine {
         this.sync.command({ type: 'loot', targetId: drop.id });
       }
     }
-    if (!this.trial?.holy && this.trial?.s.rank !== 'death')
-      p.mp = Math.min(p.maxMp, p.mp + dt * 1.35);
+    if (!this.knight) p.mp = Math.min(p.maxMp, p.mp + dt * 1.35);
     const blend = 1 - Math.exp(-dt * 15);
     for (const r of this.remotes.values()) {
       r.rx += (r.x - r.rx) * blend;

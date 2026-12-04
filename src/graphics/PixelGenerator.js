@@ -1,3 +1,5 @@
+// Shared native-pixel drawing primitives are also used by the knight animator.
+export { art as pixelCanvas, box, poly, oval, line, diamond, sparkle };
 // All measurements are native art pixels. Scanline silhouettes stay crisp at any zoom.
 const ink = '#23352e';
 const metal = ['#384855', '#617683', '#a3b3ad', '#e0dcca', '#fff1cd'];

@@ -1,3 +1,4 @@
+import { JobConditionChecker } from './JobConditionChecker.js';
 // The source table leaves several thresholds open. These short values are for playtesting.
 const satisfied = () => true;
 const rank = (name, parent, level, condition, check = satisfied, auto = false) => ({
@@ -49,7 +50,7 @@ export const RANKS = {
     '이교도 히든 장소로 이동',
     (s) => s.location === '이교도 은신처',
   ),
-  hell: rank('헬기사', 'black', 80, '뱀파이어 로드에게 충성 맹세', (s) => s.oath),
+  hell: rank('혈기사', 'black', 80, '뱀파이어 로드에게 충성 맹세', (s) => s.oath),
   blood: rank(
     '블러드 워든',
     'hell',
@@ -176,10 +177,7 @@ export class KnightTrial {
     );
   }
   canAdvance(id) {
-    const r = RANKS[id];
-    return (
-      !!r && this.routes().some(([key]) => key === id) && this.s.level >= r.level && r.check(this.s)
-    );
+    return JobConditionChecker.eligible(this.s, id, RANKS);
   }
   advance(id) {
     if (!this.canAdvance(id)) return false;
@@ -364,8 +362,8 @@ export class KnightTrial {
     const s = this.s;
     if (this.hidden)
       return s.rank === 'dullahan'
-        ? '레벨 고정 · 마기 사용 · 이번 생명의 부활 ' + s.revivals + '/3단계'
-        : '레벨 고정 · 공격 시 영혼 소모 · 처치 시 영혼 회수';
+        ? '레벨 고정 · 마기 사용 · 현재 ' + (Math.min(2, s.revivals) + 1) + ' / 3 페이즈'
+        : '레벨 고정 · 타격과 처치로 임시 스탯 획득 · 중첩에 따라 소모 가속';
     const lines = [];
     if (this.holy) lines.push('교전 중 7번 기도로 신성력 충전');
     if (s.rank === 'inquisitor')

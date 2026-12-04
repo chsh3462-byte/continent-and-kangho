@@ -1,0 +1,17 @@
+{
+  "name": "continent-and-kangho",
+  "version": "0.2.0",
+  "private": true,
+  "description": "대륙과 강호 · 2.5D 프로시저럴 MMORPG",
+  "type": "module",
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "start": "node desktop/serve.mjs",
+    "desktop": "electron .",
+    "build:win": "powershell -ExecutionPolicy Bypass -File desktop/build-win.ps1",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "electron": "45.6.1"
+  }
+}
