@@ -1,7 +1,9 @@
 import { PixelGenerator } from './graphics/PixelGenerator.js';
-import { GameEngine } from './core/GameEngine.js';
+import { GameEngine } from './core/GameEngine.js?v=knight-trial-1';
 import { JOBS, EAST, WEST, CD, COST, slotNames } from './core/Classes.js';
 import { FirebaseSync } from './network/FirebaseSync.js';
+import { KnightTrial, RANKS } from './core/KnightTrial.js';
+import { createTrialPanel } from './KnightTrialPanel.js';
 
 const $ = (id) => document.getElementById(id),
   art = new PixelGenerator();
@@ -30,8 +32,17 @@ const store = (key, value) => {
   }
 };
 const saveKey = (p) => 'two-realms.v1.' + p.job + '.' + p.name;
+const trialKey = 'two-realms.knight-trial.v1';
+const trialMode = new URLSearchParams(location.search).get('trial') === 'knight';
+const trialSave = trialMode ? getStored(trialKey) : null;
+const trial = trialMode ? new KnightTrial(trialSave?.progress) : null;
+let trialPanel;
 function save() {
   if (engine?.ready && profile) {
+    if (trial) {
+      store(trialKey, { progress: trial.s, character: engine.snapshot() });
+      return;
+    }
     store(saveKey(profile), engine.snapshot());
     store('two-realms.last', profile);
   }
@@ -212,29 +223,37 @@ $('chat-form').onsubmit = (ev) => {
   if (sync.sendChat(channel, $('chat-input').value)) $('chat-input').value = '';
   $('world').focus();
 };
-const sync = new FirebaseSync({
-  onStatus(s) {
-    $('mode').textContent = s.online
-      ? '온라인 월드'
-      : s.reason === 'connecting'
-        ? '접속 중'
-        : '로컬 월드';
-    $('people').textContent = s.count + '명 접속';
-    if (s.reason === 'unavailable' || s.reason === 'disconnected')
-      log('연결이 끊겨 로컬 모드로 전환했습니다.');
+const sync = new FirebaseSync(
+  {
+    onStatus(s) {
+      $('mode').textContent = trial
+        ? '전직 시험 월드'
+        : s.online
+          ? '온라인 월드'
+          : s.reason === 'connecting'
+            ? '접속 중'
+            : '로컬 월드';
+      $('people').textContent = s.count + '명 접속';
+      if (s.reason === 'unavailable' || s.reason === 'disconnected')
+        log('연결이 끊겨 로컬 모드로 전환했습니다.');
+    },
+    onPlayer: (id, p) => engine.remote(id, p),
+    onWorld: (w) => engine.applyWorld(w),
+    onCommand: (c) => engine.command(c),
+    onReward: (r) => engine.reward(r),
+    onChat: receive,
   },
-  onPlayer: (id, p) => engine.remote(id, p),
-  onWorld: (w) => engine.applyWorld(w),
-  onCommand: (c) => engine.command(c),
-  onReward: (r) => engine.reward(r),
-  onChat: receive,
-});
+  trial ? {} : undefined,
+);
 function autoUI(v) {
   $('auto').setAttribute('aria-pressed', v);
   $('auto-status').textContent = v ? 'ON' : 'OFF';
 }
 const inputBlocked = () =>
-  $('creator').open || $('guide').open || document.activeElement === $('chat-input');
+  $('creator').open ||
+  $('guide').open ||
+  trialPanel?.dialog.open ||
+  document.activeElement === $('chat-input');
 const engine = new GameEngine($('world'), $('labels'), art, sync, {
   hud,
   save,
@@ -243,7 +262,17 @@ const engine = new GameEngine($('world'), $('labels'), art, sync, {
   auto: autoUI,
   sound: tone,
   inputBlocked,
+  trialPaused: () => trialPanel?.dialog.open,
 });
+engine.trial = trial;
+function trialLabel(name, i) {
+  if (!trial) return name;
+  if (i === 5 && trial.ultimate) return trial.ultimate;
+  if (i === 6 && trial.holy) return '기도';
+  if (i === 6 && trial.s.rank === 'black') return '마기 흡수';
+  if (i === 9 && trial.holy) return '마나 물약 · 성기사 계열 사용 불가';
+  return name;
+}
 function drawTo(el, src) {
   const g = el.getContext('2d');
   g.clearRect(0, 0, el.width, el.height);
@@ -260,6 +289,7 @@ function prepareHud(p) {
   autoUI(false);
   $('slots').replaceChildren();
   slotNames(p.job).forEach((name, i) => {
+    name = trialLabel(name, i);
     const b = document.createElement('button'),
       key = (i + 1) % 10;
     b.className = 'slot';
@@ -267,7 +297,12 @@ function prepareHud(p) {
       key +
       ' · ' +
       name +
-      (COST[i] ? ' · ' + (p.east ? '내공 ' : 'MP ') + COST[i] : '') +
+      (COST[i] || (trial?.s.rank === 'death' && i === 0)
+        ? ' · ' +
+          (trial?.resource ?? (p.east ? '내공' : 'MP')) +
+          ' ' +
+          (COST[i] + (trial?.s.rank === 'death' && [0, 1, 2, 5].includes(i) ? 4 : 0))
+        : '') +
       ' · 재사용 ' +
       CD[i] +
       '초';
@@ -288,6 +323,10 @@ function prepareHud(p) {
 function hud() {
   if (!engine.p) return;
   const p = engine.p;
+  if (trial) {
+    $('job-name').textContent = RANKS[trial.s.rank].name;
+    $('resource').textContent = trial.resource;
+  }
   $('level').textContent = 'Lv. ' + p.level;
   for (const [name, max] of [
     ['hp', p.maxHp],
@@ -440,13 +479,75 @@ async function start(next) {
   prepareHud(profile);
   log((profile.east ? '청죽골 산문' : '은빛 성채 앞마당') + '에 입장했습니다.');
   log('땅을 클릭해 이동하고, R 키로 자동 사냥을 시작하세요.');
-  await engine.enter(profile, getStored(saveKey(profile)) || {});
+  await engine.enter(
+    profile,
+    trial ? { ...trialSave?.character, level: trial.s.level } : getStored(saveKey(profile)) || {},
+  );
+  if (trial) trialPanel.open();
+}
+function trialUrl(active) {
+  const url = new URL(location.href);
+  if (active) url.searchParams.set('trial', 'knight');
+  else url.searchParams.delete('trial');
+  return url.href;
+}
+$('knight-trial').onclick = () => {
+  if (trialPanel) {
+    engine.keys.clear();
+    trialPanel.open();
+  } else {
+    save();
+    location.assign(trialUrl(true));
+  }
+};
+if (trial) {
+  $('create').hidden = true;
+  trialPanel = createTrialPanel(trial, {
+    onLeave() {
+      save();
+      location.assign(trialUrl(false));
+    },
+    onReset() {
+      Object.assign(trial.s, new KnightTrial().s);
+      engine.ready = false;
+      store(trialKey, { progress: trial.s, character: {} });
+      location.reload();
+    },
+    onAction(id, promote) {
+      const before = trial.s.rank;
+      const label = promote ? RANKS[id].name : trial.actions().find((a) => a.id === id)?.label;
+      if (!(promote ? trial.advance(id) : trial.act(id))) return;
+      const p = engine.p;
+      if (p.level !== trial.s.level) {
+        p.level = trial.s.level;
+        p.xp = 0;
+        p.maxHp = JOBS.knight.hp + (p.level - 1) * 9;
+        p.maxMp = JOBS.knight.mp + (p.level - 1) * 4;
+        p.hp = p.maxHp;
+        p.mp = p.maxMp;
+      }
+      const changed = before !== trial.s.rank;
+      const msg = changed ? RANKS[trial.s.rank].name + ' 전직 완료' : label;
+      if (changed) {
+        engine.setAuto(false);
+        prepareHud(profile);
+        engine.localFx(RANKS[trial.s.rank].name, '#ffda8c');
+        tone('item');
+      }
+      trialPanel.feedback(msg);
+      log(msg);
+      hud();
+      save();
+    },
+  });
 }
 const last = getStored('two-realms.last');
 start(
-  last && Object.hasOwn(JOBS, last.job) && typeof last.name === 'string'
-    ? last
-    : { name: '여행자', east: false, job: 'knight', partyId: '' },
+  trial
+    ? { name: '시험 기사', east: false, job: 'knight', partyId: '' }
+    : last && Object.hasOwn(JOBS, last.job) && typeof last.name === 'string'
+      ? last
+      : { name: '여행자', east: false, job: 'knight', partyId: '' },
 ).catch((err) => {
   console.error(err);
   notice('필드를 불러오지 못했습니다. 새로고침해 주세요.');

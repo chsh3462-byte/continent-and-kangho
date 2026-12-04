@@ -216,12 +216,14 @@ export class GameEngine {
     const p = this.p,
       j = JOBS[p.job],
       t = now(),
-      cost = COST[i];
+      cost = COST[i] + (this.trial?.s.rank === 'death' && [0, 1, 2, 5].includes(i) ? 4 : 0);
     const fail = (msg) => {
       if (!silent) this.notify(msg);
       return false;
     };
     if (p.mp < cost) return fail('기력이 부족합니다.');
+    if (this.trial?.holy && (i === 9 || (i === 6 && !(this.combatUntil > t))))
+      return fail('신성력은 교전 중 7번 기도로 충전합니다.');
     let target = this.selected() || this.nearest();
     if ([0, 1, 5].includes(i)) {
       if (!target) return fail('공격할 대상이 없습니다.');
@@ -255,13 +257,15 @@ export class GameEngine {
     } else if (i === 6) {
       if (p.mp >= p.maxMp - 0.01) return fail('기력이 가득 찼습니다.');
       p.mp = Math.min(p.maxMp, p.mp + p.maxMp * 0.22);
-      this.localFx('집중', '#aed9ff');
+      this.localFx(this.trial?.holy ? '기도' : '집중', '#aed9ff');
+      this.trial?.onAbsorb();
     } else if (i === 4) {
       const angle = (p.dir * Math.PI) / 4;
       for (let n = 0; n < 24; n++) this.move(p, -Math.sin(angle) * 2, Math.cos(angle) * 2);
       this.localFx('신속', j.color);
       this.path = [];
     } else if (i === 3) {
+      this.trial?.onGuard();
       if (['priest', 'healer'].includes(p.job)) {
         p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.4);
         this.localFx('치유', '#c4f4ad');
@@ -276,6 +280,12 @@ export class GameEngine {
       if (target && distance(p, target) <= j.range + 26) {
         p.dir = facing(target.x - p.x, target.y - p.y);
         this.target = target.id;
+      }
+      this.combatUntil = t + 6000;
+      if (i === 5 && this.trial?.ultimate === '용의 축복') {
+        p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.25);
+        this.guardUntil = t + 4500;
+        this.localFx('용의 축복', '#a6ecc9');
       }
       this.sync.command({
         type: 'attack',
@@ -336,8 +346,14 @@ export class GameEngine {
       const hit = Math.round(
         (j.power + clamp(Number(cmd.level) || 1, 1, 999) * 1.2 + Math.random() * 4) *
           (i === 0 ? 1 : i === 2 ? 1.4 : 1.85) *
-          (crit ? 1.6 : 1),
+          (crit ? 1.6 : 1) *
+          (this.trial?.power ?? 1) *
+          (i === 5 && this.trial?.ultimate === '용인화' ? 1.8 : 1),
       );
+      if (this.trial?.lifeSteal && i > 0) {
+        this.p.hp = Math.min(this.p.maxHp, this.p.hp + Math.ceil(Math.min(m.hp, hit) * 0.25));
+        this.trial.onDrain();
+      }
       m.hp = Math.max(0, m.hp - hit);
       m.aggro = cmd.actorId;
       this.battleFx(
@@ -388,10 +404,19 @@ export class GameEngine {
   reward(r) {
     const p = this.p;
     if (r.hpLoss && now() > this.hiddenUntil) {
+      this.combatUntil = now() + 6000;
       const loss = Math.ceil(r.hpLoss * (now() < this.guardUntil ? 0.35 : 1));
       p.hp -= loss;
+      this.trial?.onDamage(loss);
+      if (p.hp <= 0 && this.trial?.s.rank === 'dullahan' && this.trial.s.revivals < 3) {
+        this.trial.s.revivals++;
+        p.hp = Math.ceil(p.maxHp * (1 - this.trial.s.revivals * 0.2));
+        this.hiddenUntil = now() + 1800;
+        this.localFx(this.trial.s.revivals + '단계 부활', '#bcc1ff');
+      }
       this.localFx('−' + loss, '#ff9980');
       if (p.hp <= 0) {
+        if (this.trial) this.trial.s.revivals = 0;
         p.hp = p.maxHp;
         p.mp = p.maxMp;
         Object.assign(p, this.map.spawn);
@@ -403,7 +428,12 @@ export class GameEngine {
         this.events.log('거점에서 부활했습니다.');
       }
     }
-    if (r.xp) {
+    if (r.xp && this.trial?.s.rank === 'death') {
+      p.mp = Math.min(p.maxMp, p.mp + 12);
+      this.localFx('영혼 강탈', '#c5a0ef');
+    }
+    if (r.xp && (!this.trial || p.level < this.trial.maxTrainingLevel)) {
+      if (this.trial?.s.rank === 'inquisitor') this.trial.s.pure = false;
       p.xp += r.xp;
       this.events.log(
         (MONSTERS[r.kind]?.[p.east ? 'east' : 'name'] || '몬스터') + ' 처치 · 경험치 +' + r.xp,
@@ -411,6 +441,7 @@ export class GameEngine {
       while (p.xp >= p.level * 100) {
         p.xp -= p.level * 100;
         p.level++;
+        this.trial?.levelTo(p.level, '필드');
         p.maxHp += 9;
         p.maxMp += 4;
         p.hp = p.maxHp;
@@ -563,6 +594,7 @@ export class GameEngine {
       if (this.keys.has(' ')) this.use(0);
     }
     if (this.attackUntil > t && p.state === 'idle') p.state = 'attack';
+    if (this.trial && this.events.trialPaused?.()) return;
     if (this.sync.isHost) this.hostAI(dt);
     if (t >= this.lootAt) {
       const drop = this.drops.find((d) => distance(p, d) <= 13);
@@ -571,7 +603,8 @@ export class GameEngine {
         this.sync.command({ type: 'loot', targetId: drop.id });
       }
     }
-    p.mp = Math.min(p.maxMp, p.mp + dt * 1.35);
+    if (!this.trial?.holy && this.trial?.s.rank !== 'death')
+      p.mp = Math.min(p.maxMp, p.mp + dt * 1.35);
     const blend = 1 - Math.exp(-dt * 15);
     for (const r of this.remotes.values()) {
       r.rx += (r.x - r.rx) * blend;
