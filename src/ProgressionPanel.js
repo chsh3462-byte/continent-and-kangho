@@ -59,9 +59,7 @@ export function createProgressionPanel(engine, changed) {
       button.disabled = !progress.canAdvance(id);
       button.onclick = () => {
         // Recheck at the point of mutation; a stale open panel cannot bypass conditions.
-        if (!progress.advance(id)) return;
-        engine.knightField.configure({ statLevel: engine.knight.statLevel });
-        engine.events.log(progress.name + ' 전직 완료');
+        if (!engine.promote(id)) return;
         changed();
         render();
       };
@@ -72,11 +70,7 @@ export function createProgressionPanel(engine, changed) {
       const button = element('button', label, quests);
       button.disabled = !enabled;
       button.onclick = () => {
-        if (!progress.choose(id)) return;
-        engine.knight.spiritType = s.spiritType;
-        engine.knight.spiritGrade = progress.spiritGrade;
-        engine.knight.refresh();
-        engine.knight.syncVitals();
+        if (!engine.chooseContract(id)) return;
         engine.events.log(label);
         changed();
         render();
@@ -179,6 +173,9 @@ export function createProgressionPanel(engine, changed) {
   }
   return {
     dialog,
+    refresh() {
+      if (dialog.open) render();
+    },
     open() {
       render();
       if (!dialog.open) dialog.showModal();

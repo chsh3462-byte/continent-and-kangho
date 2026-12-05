@@ -369,7 +369,11 @@ export class SkillAndPhaseController {
   }
   enemyEffect(t, key, duration, fields) {
     t.knightEffects ??= {};
-    t.knightEffects[key] = { remaining: duration, ...fields };
+    t.knightEffects[key] = {
+      remaining: duration,
+      ...fields,
+      ownerId: this.world.playerId?.() || '',
+    };
     this.updateEnemy(t, 0);
   }
   updateEnemy(t, dt) {
@@ -661,7 +665,7 @@ export class SkillAndPhaseController {
       );
     const p = this.world.player,
       targets = this.world.targets();
-    for (const t of targets) {
+    for (const t of this.world.sharedEnemies ? [] : targets) {
       this.updateEnemy(t, dt);
       if (t.hpInvulnerable) t.armorGauge = regenArmorGauge(t, dt);
       if (!t.knightEffects?.brand) t.brandStacks = 0;
@@ -681,7 +685,11 @@ export class SkillAndPhaseController {
       for (const t of targets)
         if (live(t)) {
           for (const debuff of Object.values(t.knightEffects || {}))
-            if (debuff.dot) this.strike(t, { id: 'dot', coef: debuff.dot }, { proc: false });
+            if (
+              debuff.dot &&
+              (!this.world.sharedEnemies || debuff.ownerId === this.world.playerId?.())
+            )
+              this.strike(t, { id: 'dot', coef: debuff.dot }, { proc: false });
           if (
             distance(p, t) <= 48 &&
             (this.buffs.has('crimsonFeast') || this.buffs.has('crimsonLord'))

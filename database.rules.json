@@ -38,12 +38,12 @@
           ".read": "auth != null",
           "$uid": {
             ".write": "auth != null && $uid == auth.uid",
-            ".validate": "newData.hasChildren(['name','job','east','partyId','joinedAt','x','y','dir','state'])",
+            ".validate": "newData.hasChildren(['name','job','east','partyId','joinedAt','x','y','dir','state','protocol','sessionId','character'])",
             "name": {
               ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 24"
             },
             "job": {
-              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20"
+              ".validate": "newData.val() == 'knight' || newData.val() == 'mage' || newData.val() == 'rogue' || newData.val() == 'priest' || newData.val() == 'swordsman' || newData.val() == 'shadow' || newData.val() == 'taoist' || newData.val() == 'healer'"
             },
             "east": {
               ".validate": "newData.isBoolean()"
@@ -55,10 +55,10 @@
               ".validate": "newData.isNumber() && ((!data.exists() && newData.val() == now) || newData.val() == data.val())"
             },
             "x": {
-              ".validate": "newData.isNumber() && newData.val() >= -100000 && newData.val() <= 100000"
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 960"
             },
             "y": {
-              ".validate": "newData.isNumber() && newData.val() >= -100000 && newData.val() <= 100000"
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 640"
             },
             "dir": {
               ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 7"
@@ -68,6 +68,15 @@
             },
             "$other": {
               ".validate": "false"
+            },
+            "protocol": {
+              ".validate": "newData.val() == 3"
+            },
+            "sessionId": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 80 && (!data.exists() || newData.val() == data.val())"
+            },
+            "character": {
+              ".validate": "newData.isString() && newData.val().length <= 30000 && (!data.exists() || newData.val() == data.val())"
             }
           }
         },
@@ -77,13 +86,41 @@
         },
         "world": {
           ".read": "auth != null",
-          ".write": "auth != null && root.child('maps').child($map).child('players').child(auth.uid).exists() && root.child('maps').child($map).child('hostId').val() == auth.uid"
+          ".write": "auth != null && root.child('maps').child($map).child('players').child(auth.uid).exists() && root.child('maps').child($map).child('hostId').val() == auth.uid",
+          ".validate": "newData.child('version').val() == 3"
         },
         "commands": {
           ".read": "auth != null && root.child('maps').child($map).child('players').child(auth.uid).exists() && root.child('maps').child($map).child('hostId').val() == auth.uid",
           "$id": {
             ".write": "(auth != null && root.child('maps').child($map).child('players').child(auth.uid).exists() && !data.exists() && newData.child('actorId').val() == auth.uid) || (auth != null && root.child('maps').child($map).child('players').child(auth.uid).exists() && root.child('maps').child($map).child('hostId').val() == auth.uid && !newData.exists())",
-            ".validate": "newData.hasChildren(['actorId','at','type']) && newData.child('at').val() == now && (newData.child('type').val() == 'attack' || newData.child('type').val() == 'loot')"
+            ".validate": "newData.hasChildren(['actorId','at','type']) && newData.child('at').val() == now && ((newData.child('type').val() == 'skill' && newData.hasChild('slot')) || (newData.child('type').val() == 'attack' && newData.hasChild('slot')) || (newData.child('type').val() == 'loot' && newData.hasChild('targetId')) || ((newData.child('type').val() == 'promote' || newData.child('type').val() == 'contract') && newData.hasChild('choice')))",
+            "actorId": {
+              ".validate": "newData.isString() && newData.val() == auth.uid"
+            },
+            "at": {
+              ".validate": "newData.isNumber()"
+            },
+            "type": {
+              ".validate": "newData.isString()"
+            },
+            "slot": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9 && newData.val() % 1 == 0"
+            },
+            "targetId": {
+              ".validate": "newData.isString() && newData.val().length <= 80"
+            },
+            "choice": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40"
+            },
+            "dir": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 7"
+            },
+            "level": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 150"
+            },
+            "$other": {
+              ".validate": "false"
+            }
           }
         },
         "rewards": {

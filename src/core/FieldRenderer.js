@@ -1,6 +1,7 @@
 import { MONSTERS, clamp } from './Classes.js';
 import { CharacterAnimator } from '../graphics/CharacterAnimator.js';
 import { oval } from '../graphics/PixelGenerator.js';
+import { mageJobsData } from './mageJobsData.js';
 
 export class FieldRenderer {
   constructor(canvas, labels, art) {
@@ -85,8 +86,17 @@ export class FieldRenderer {
             ? Math.floor(t / 480) % 2
             : 0;
       let animator = hero && knightFrame ? this.knightAnimator : null;
-      const artData = hero ? knightData : { rank: 'knight', phase: 1 };
-      const artBody = hero ? body : { ...body, x, y };
+      const remoteCombat = e.networkCombat?.states[id]?.save?.combat;
+      const artData = hero
+        ? knightData
+        : remoteCombat
+          ? {
+              ...remoteCombat,
+              visual: remoteCombat.runtime?.visual,
+              buffs: new Map(remoteCombat.runtime?.buffs || []),
+            }
+          : { rank: 'knight', phase: 1 };
+      const artBody = hero ? body : { ...body, x, y, hp: remoteCombat?.hp ?? body.hp };
       if (!hero && kind === 'knight') {
         const key = id || body;
         activeAnimators.add(key);
@@ -114,6 +124,18 @@ export class FieldRenderer {
     };
     for (const m of e.monsters) if (m.hp > 0) actor(m, m.kind, m.x, m.y, m.id);
     for (const r of e.remotes.values()) actor(r, r.job, r.rx, r.ry, r.id);
+    for (const [id, state] of Object.entries(e.networkCombat?.states || {})) {
+      if (id === e.sync.id || !e.remotes.has(id)) continue;
+      const runtime = state.save?.combat?.runtime;
+      if (!runtime) continue;
+      if (e.remotes.get(id).job === 'knight' && state.ally?.hp > 0) {
+        actor(state.ally, 'knight', state.ally.x, state.ally.y, id + ':ally');
+      }
+      if (runtime.head && visible(runtime.head.x, runtime.head.y))
+        items.push({ ...runtime.head, head: runtime.head });
+      for (const summon of runtime.summons || [])
+        if (visible(summon.x, summon.y)) items.push({ ...summon, summon });
+    }
     if (e.knight) {
       const head = e.knight.head;
       if (head && visible(head.x, head.y)) items.push({ x: head.x, y: head.y, head });
@@ -161,12 +183,14 @@ export class FieldRenderer {
           g.ellipse(x, y - 1, 13, 4, 0, 0, Math.PI * 2);
           g.stroke();
         }
-        if (v.hero && p.job === 'mage' && e.knight) {
-          g.strokeStyle = e.knight.job.color;
+        const mageJob =
+          v.kind === 'mage' ? (v.hero ? e.knight?.job : mageJobsData[v.artData?.rank]) : null;
+        if (mageJob) {
+          g.strokeStyle = mageJob.color;
           g.strokeRect(x - 11, y - 5, 22, 6);
           const phase = Math.floor(t / 180) % 4;
-          g.fillStyle = e.knight.job.color;
-          for (let k = 0; k < e.knight.job.tier; k++)
+          g.fillStyle = mageJob.color;
+          for (let k = 0; k < mageJob.tier; k++)
             g.fillRect(x - 9 + k * 6, y - 39 - ((k + phase) % 3), 2, 2);
         }
         if (v.hero && e.hiddenUntil > t) g.globalAlpha = 0.48;

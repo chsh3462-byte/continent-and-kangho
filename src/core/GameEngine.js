@@ -1,5 +1,6 @@
 import { JOBS, MONSTERS, COST, CD, distance, facing, clamp, safeJob } from './Classes.js';
 import { CharacterProgression } from './CharacterProgression.js';
+import { NetworkCombat } from '../network/NetworkCombat.js';
 import { KnightField } from './KnightField.js';
 import { Navigation } from './Navigation.js';
 import { WorldMap } from '../graphics/WorldMap.js';
@@ -68,7 +69,7 @@ export class GameEngine {
       gold: Math.max(0, Number(save.gold) || 0),
       pots: [...(Array.isArray(save.pots) ? save.pots : [10, 10])],
     };
-    this.mapId = profile.east ? 'jade-valley' : 'silverkeep';
+    this.mapId = profile.east ? 'jade-valley-v3' : 'silverkeep-v3';
     this.remotes = new Map();
     this.monsters = this.map.monsterSpawns.map(creature);
     this.drops = [];
@@ -93,6 +94,7 @@ export class GameEngine {
       : null;
     this.trial = this.progression; // shared level-cap contract for legacy combat code
     this.knightField = this.progression ? new KnightField(this, save.combat || save.knight) : null;
+    this.networkCombat = new NetworkCombat(this);
     this.view.center(this);
     this.view.draw(this);
     await this.sync.join(this.mapId, this.p);
@@ -142,6 +144,7 @@ export class GameEngine {
       (m) => MONSTERS[m.kind] && Number.isFinite(m.x) && Number.isFinite(m.y),
     );
     this.drops = w.drops.filter((d) => Number.isFinite(d.x) && Number.isFinite(d.y));
+    this.networkCombat?.receive(w.characters);
     this.fxHistory = Object.values(w.effects || {}).filter((e) => now() - e.at < 1800);
     for (const e of this.fxHistory)
       if (!this.seenFx.has(e.id)) {
@@ -237,6 +240,31 @@ export class GameEngine {
     this.events.auto(value);
   }
   use(i, silent = false) {
+    if (this.ready && this.knightField && this.sync.online) {
+      const target = this.selected() || this.nearest();
+      const skill = this.knight.loadout[i];
+      if (!skill || this.knight.recovery > 0 || (this.knight.cooldowns.get(skill.id) || 0) > 0)
+        return false;
+      if (
+        skill.coef > 0 &&
+        target &&
+        distance(this.p, target) > skill.range + 4 &&
+        skill.shape !== 'area'
+      ) {
+        if (!silent) {
+          this.target = target.id;
+          this.chasing = true;
+          this.queued = i;
+          this.planAt = 0;
+        }
+        return false;
+      }
+      return this.networkCombat.request({
+        type: 'skill',
+        slot: i,
+        ...(target ? { targetId: target.id } : {}),
+      });
+    }
     if (this.ready && this.knightField) return this.knightField.cast(i, false, silent);
     if (!this.ready || now() < this.cool[i] || now() < this.lastUse) return false;
     const p = this.p,
@@ -358,13 +386,15 @@ export class GameEngine {
   }
   command(cmd) {
     if (!this.sync.isHost) return;
+    if (this.sync.online && this.networkCombat.command(cmd)) return;
+    if (!['attack', 'loot'].includes(cmd.type)) return;
     const actor = cmd.actorId === this.sync.id ? this.p : this.remotes.get(cmd.actorId);
     if (!actor) return;
     if (cmd.type === 'loot') {
       const i = this.drops.findIndex((d) => d.id === cmd.targetId && distance(actor, d) < 24);
       if (i >= 0) {
         const [drop] = this.drops.splice(i, 1);
-        this.sync.reward(cmd.actorId, { gold: drop.gold, potion: drop.potion ?? -1 });
+        this.award(cmd.actorId, { gold: drop.gold, potion: drop.potion ?? -1 });
       }
       return;
     }
@@ -442,10 +472,13 @@ export class GameEngine {
       until: now() + 50000,
     };
     this.drops.push(d);
-    this.sync.reward(actorId, {
-      xp: this.progression
-        ? Math.round(MONSTERS[m.kind].xp * (1 + this.p.level * 0.35))
-        : MONSTERS[m.kind].xp,
+    const actor = this.sync.online
+      ? this.networkCombat.actors.get(actorId)?.body
+      : this.progression
+        ? this.p
+        : null;
+    this.award(actorId, {
+      xp: actor ? Math.round(MONSTERS[m.kind].xp * (1 + actor.level * 0.35)) : MONSTERS[m.kind].xp,
       kind: m.kind,
       enemyType: m.type || 'normal',
     });
@@ -511,6 +544,26 @@ export class GameEngine {
     this.events.hud();
     this.events.save();
   }
+  award(actorId, reward) {
+    if (this.sync.online && this.networkCombat.reward(actorId, reward)) return;
+    this.sync.reward(actorId, reward);
+  }
+  promote(id) {
+    if (this.sync.online) return this.networkCombat.request({ type: 'promote', choice: id });
+    if (!this.progression?.advance(id)) return false;
+    this.knightField.configure({ statLevel: this.knight.statLevel });
+    this.events.log(this.progression.name + ' 전직 완료');
+    return true;
+  }
+  chooseContract(id) {
+    if (this.sync.online) return this.networkCombat.request({ type: 'contract', choice: id });
+    if (!this.progression?.choose(id)) return false;
+    this.knight.spiritType = this.progression.s.spiritType;
+    this.knight.spiritGrade = this.progression.spiritGrade;
+    this.knight.refresh();
+    this.knight.syncVitals();
+    return true;
+  }
   hunt(dt) {
     const p = this.p,
       t = now(),
@@ -562,14 +615,19 @@ export class GameEngine {
   }
   hostAI(dt) {
     const t = now(),
-      actors = [
-        { id: this.sync.id, body: this.knight?.head || this.p },
-        ...Array.from(this.remotes, ([id, body]) => ({ id, body })),
-      ];
+      actors = (this.sync.online ? this.networkCombat.bodies() : []).concat(
+        [
+          { id: this.sync.id, body: this.knight?.head || this.p },
+          ...Array.from(this.remotes, ([id, body]) => ({ id, body })),
+        ].filter((a) => !this.sync.online || !this.networkCombat.actors.has(a.id)),
+      );
     for (const m of this.monsters) {
       if (!m.hp) {
         if (t >= m.deadUntil) {
-          this.knightField?.respawnEnemy(m);
+          const field = this.sync.online
+            ? this.networkCombat.actors.values().next().value?.facade.knightField
+            : this.knightField;
+          field?.respawnEnemy(m);
           m.hp = m.maxHp || MONSTERS[m.kind].hp;
           m.knightEffects = {};
           m.knightDebuffs = {};
@@ -621,10 +679,16 @@ export class GameEngine {
         } else if (t > ai.hit) {
           ai.hit = t + 1900;
           m.dir = facing(enemy.body.x - m.x, enemy.body.y - m.y);
-          this.sync.reward(enemy.id, {
+          this.award(enemy.id, {
             hpLoss: m.atk || MONSTERS[m.kind].damage,
             attackerId: m.id,
-            part: enemy.body === this.knight?.head ? 'head' : 'body',
+            part:
+              enemy.body ===
+              (this.sync.online
+                ? this.networkCombat.actors.get(enemy.id)?.facade.knight.head
+                : this.knight?.head)
+                ? 'head'
+                : 'body',
           });
         }
       } else {
@@ -667,7 +731,10 @@ export class GameEngine {
       if (this.keys.has(' ')) this.use(0);
     }
     if (this.attackUntil > t && p.state === 'idle') p.state = 'attack';
-    if (this.knightField) {
+    if (this.sync.online) {
+      this.networkCombat.tick(dt);
+    } else if (this.knightField) {
+      this.networkCombat.ensureMode();
       const paused = !!this.events.progressionPaused?.();
       this.knightField.tick(dt, paused);
       if (paused) {
@@ -700,6 +767,7 @@ export class GameEngine {
         monsters: this.monsters.map((m) => ({ ...m, x: Math.round(m.x), y: Math.round(m.y) })),
         drops: this.drops,
         effects: this.fxHistory,
+        characters: this.networkCombat.capture(),
       });
     }
     if (t >= this.hudTick) {

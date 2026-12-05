@@ -1,4 +1,5 @@
 import { firebaseConfig } from './firebase-config.js';
+import { validCommand, NETWORK_VERSION } from './CombatState.js';
 
 const sdkBase = 'https://www.gstatic.com/firebasejs/11.10.0/';
 const safeKey = (value) => typeof value === 'string' && /^[\p{L}\p{N}_-]{1,80}$/u.test(value);
@@ -23,7 +24,7 @@ const sleepLimit = (promise, ms) => {
 
 // Keyed entities let RTDB transmit only changed monsters and drops.
 function encodeWorld(world) {
-  const packed = JSON.parse(JSON.stringify({ ...world, version: 1 }));
+  const packed = JSON.parse(JSON.stringify({ ...world, version: NETWORK_VERSION }));
   for (const group of ['monsters', 'drops']) {
     packed[group] = Object.fromEntries(
       (packed[group] || []).map((v, index) => [
@@ -41,7 +42,7 @@ function worldPatch(previous, next) {
     if (JSON.stringify(before) !== JSON.stringify(after)) patch[path] = after ?? null;
   }
   for (const key of new Set([...Object.keys(previous), ...Object.keys(next)])) {
-    if (key === 'monsters' || key === 'drops') {
+    if (key === 'monsters' || key === 'drops' || key === 'characters') {
       const old = previous[key] || {},
         current = next[key] || {};
       for (const id of new Set([...Object.keys(old), ...Object.keys(current)])) {
@@ -53,9 +54,10 @@ function worldPatch(previous, next) {
 }
 
 export class FirebaseSync {
-  constructor(handlers = {}, config = firebaseConfig) {
+  constructor(handlers = {}, config = firebaseConfig, options = {}) {
     this.events = handlers;
     this.config = config;
+    this.options = options;
     this.localId = uid();
     this.id = this.localId;
     this.online = false;
@@ -107,17 +109,24 @@ export class FirebaseSync {
 
   async connect(s) {
     const [appSDK, authSDK, dbSDK] = await Promise.all(
-      ['app', 'auth', 'database'].map((name) => import(sdkBase + 'firebase-' + name + '.js')),
+      ['app', 'auth', 'database'].map((name) =>
+        this.options.loadSDK
+          ? this.options.loadSDK(name)
+          : import(sdkBase + 'firebase-' + name + '.js'),
+      ),
     );
     if (this.session !== s) return;
     s.app = appSDK.initializeApp(this.config, 'kangho-' + uid());
     s.disposeApp = () => appSDK.deleteApp(s.app);
     const auth = authSDK.initializeAuth(s.app, { persistence: authSDK.inMemoryPersistence });
+    if (this.options.emulators)
+      authSDK.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
     const { user } = await authSDK.signInAnonymously(auth);
     if (this.session !== s) return;
     this.id = user.uid;
     s.sdk = dbSDK;
     s.db = dbSDK.getDatabase(s.app);
+    if (this.options.emulators) dbSDK.connectDatabaseEmulator(s.db, '127.0.0.1', 9000);
     s.map = 'maps/' + this.mapId;
     s.path = (path) => dbSDK.ref(s.db, path);
     s.member = s.path(s.map + '/players/' + this.id);
@@ -167,9 +176,15 @@ export class FirebaseSync {
       ...this.profile,
       partyId: this.partyCode || this.id,
       joinedAt: d.serverTimestamp(),
+      protocol: NETWORK_VERSION,
+      sessionId: uid(),
+      character: JSON.stringify(this.events.getCharacter?.() || {}),
     };
     const onDrop = d.onDisconnect(s.member);
     await onDrop.remove();
+    if (!live()) return;
+    // A reconnect has a new immutable session seed, even if stale presence survived.
+    await d.remove(s.member);
     if (!live()) return;
     await d.set(s.member, member);
     if (!live()) return;
@@ -253,7 +268,7 @@ export class FirebaseSync {
   }
 
   applyWorld(raw) {
-    if (raw)
+    if (raw && raw.version === NETWORK_VERSION)
       this.events.onWorld?.({
         ...raw,
         monsters: Object.values(raw.monsters || {}),
@@ -293,10 +308,19 @@ export class FirebaseSync {
         const cmd = snap.val();
         try {
           // A committed claim consumes an input once, including across host changes.
-          const claim = await d.runTransaction(snap.ref, (current) => (current ? null : undefined), {
-            applyLocally: false,
-          });
-          if (claim.committed && this.live(s, epoch) && this.isHost && this.roster.has(cmd.actorId)) {
+          const claim = await d.runTransaction(
+            snap.ref,
+            (current) => (current ? null : undefined),
+            {
+              applyLocally: false,
+            },
+          );
+          if (
+            claim.committed &&
+            this.live(s, epoch) &&
+            this.isHost &&
+            this.roster.has(cmd.actorId)
+          ) {
             this.events.onCommand?.({ ...cmd, id: snap.key });
           }
         } catch (error) {
@@ -340,7 +364,8 @@ export class FirebaseSync {
 
   publishWorld(world) {
     const s = this.session;
-    if (!this.online || !this.isHost || s.worldBusy || performance.now() - s.worldTime < 240) return;
+    if (!this.online || !this.isHost || s.worldBusy || performance.now() - s.worldTime < 240)
+      return;
     s.worldTime = performance.now();
     const next = encodeWorld(world),
       patch = worldPatch(s.baseline, next);
@@ -380,7 +405,7 @@ export class FirebaseSync {
   }
 
   command(input) {
-    if (!this.profile || !['attack', 'loot'].includes(input?.type)) return;
+    if (!this.profile || !validCommand(input)) return;
     const cmd = { ...input, actorId: this.id };
     if (this.isHost) this.events.onCommand?.({ ...cmd, id: uid() });
     else if (this.online) {

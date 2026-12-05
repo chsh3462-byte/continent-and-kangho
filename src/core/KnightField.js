@@ -35,7 +35,7 @@ function enemy(type, level, pos) {
   };
 }
 export class KnightField {
-  constructor(engine, saved) {
+  constructor(engine, saved, { initializeEnemies = true } = {}) {
     this.engine = engine;
     this.progress = engine.progression || engine.trial;
     this.labCombat = false;
@@ -64,9 +64,10 @@ export class KnightField {
       'archlich',
       'lich',
     ];
-    engine.monsters.forEach((m, i) =>
-      Object.assign(m, enemy(types[i % types.length], this.controller.level, { x: m.x, y: m.y })),
-    );
+    if (initializeEnemies)
+      engine.monsters.forEach((m, i) =>
+        Object.assign(m, enemy(types[i % types.length], this.controller.level, { x: m.x, y: m.y })),
+      );
   }
   get preview() {
     return Boolean(this.engine.events.previewActive?.());

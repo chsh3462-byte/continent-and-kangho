@@ -1,5 +1,5 @@
 import { PixelGenerator } from './graphics/PixelGenerator.js';
-import { GameEngine } from './core/GameEngine.js?v=official-3';
+import { GameEngine } from './core/GameEngine.js?v=network-4';
 import { JOBS, EAST, WEST, CD, COST, slotNames } from './core/Classes.js';
 import { FirebaseSync } from './network/FirebaseSync.js';
 import { createProgressionPanel } from './ProgressionPanel.js';
@@ -238,6 +238,7 @@ const sync = new FirebaseSync(
     onCommand: (c) => engine.command(c),
     onReward: (r) => engine.reward(r),
     onChat: receive,
+    getCharacter: () => engine.snapshot(),
   },
   undefined,
 );
@@ -259,6 +260,7 @@ const engine = new GameEngine($('world'), $('labels'), art, sync, {
   sound: tone,
   inputBlocked,
   progressionPaused: () => progressionPanel?.dialog.open,
+  progressionChanged: () => progressionPanel?.refresh(),
 });
 
 let shownLoadout;
