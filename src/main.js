@@ -1,7 +1,7 @@
 import { PixelGenerator } from './graphics/PixelGenerator.js';
 import { GameEngine } from './core/GameEngine.js?v=network-4';
 import { JOBS, EAST, WEST, CD, COST, slotNames } from './core/Classes.js';
-import { FirebaseSync } from './network/FirebaseSync.js';
+import { FirebaseSync } from './network/FirebaseSync.js?v=online-1';
 import { createProgressionPanel } from './ProgressionPanel.js';
 import { KnightSprite } from './graphics/KnightSprite.js';
 

@@ -1,8 +1,10 @@
 # 멀티플레이 연결과 검증
 
-현재 `src/network/firebase-config.js`는 빈 객체입니다. 공개 웹·Windows 빌드는 로컬 모드이며, 아래 운영 설정을 완료해야 실제 인터넷 접속자끼리 연결됩니다. 데모 프로젝트와 로컬 에뮬레이터는 운영 서버가 아닙니다.
+`continent-and-kangho` 프로젝트의 익명 로그인과 싱가포르(`asia-southeast1`) Realtime Database를 연결했습니다. `src/network/firebase-config.js`에는 웹 앱 공개 설정이 있으며, 현재 `database.rules.json`이 운영 데이터베이스에 게시되어 있습니다. 무료 Spark 요금제를 사용합니다. 웹과 갱신된 Windows 빌드는 입장 시 온라인 연결을 시도하고, 연결에 실패하면 로컬 플레이를 이어갑니다.
 
-## 운영 연결
+2026-12-05 실제 운영 Firebase에서 독립된 두 익명 세션의 기술 피해·자원·쿨타임, 이동, 소환수, 재접속, 듀라한 후방 머리와 호스트 승계를 확인했습니다. 호스트 교체 후 남은 노쿨타임은 약 58초로 유지됐고 JavaScript 오류 및 Firebase 경고가 없었습니다. 합성 전투는 임시 검증 맵에서 수행했으며 검사 후 해당 월드 스냅샷과 접속자를 정리했습니다.
+
+## 운영 연결 재설정
 
 1. Firebase 프로젝트에 웹 앱을 등록합니다.
 2. Authentication의 익명 로그인을 활성화합니다.
@@ -13,7 +15,7 @@
 Firebase CLI로 규칙을 배포할 때는 소유자가 승인한 실제 프로젝트 ID를 명시합니다.
 
 ```powershell
-firebase deploy --only database --project 실제프로젝트ID
+firebase deploy --only database --project continent-and-kangho
 ```
 
 ## 동기화 구조

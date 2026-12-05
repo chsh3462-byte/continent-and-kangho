@@ -1,4 +1,4 @@
-import { firebaseConfig } from './firebase-config.js';
+import { firebaseConfig } from './firebase-config.js?v=online-1';
 import { validCommand, NETWORK_VERSION } from './CombatState.js';
 
 const sdkBase = 'https://www.gstatic.com/firebasejs/11.10.0/';
