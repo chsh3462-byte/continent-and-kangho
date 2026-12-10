@@ -5,8 +5,28 @@
   let run, persisted=true;
   try{run=C.load();}catch{run=C.create();persisted=false;}
   const p=run.player, pr=run.progress, modal=$('panel'), body=$('panelBody');
-  let field, atlas, battle, book, section='', noticeTimer;
+  let field, atlas, battle, battlePixels, book, section='', noticeTimer;
   if(new URL(location.href).hostname==='calador.local')document.body.classList.add('desktop');
+  // Keep one art pixel an integer number of physical display pixels. The scene
+  // is a camera window into the larger canvas when the display is between scales.
+  function snapScene(canvas) {
+    const frame=canvas.parentElement;
+    function resize() {
+      const dpr=window.devicePixelRatio || 1, w=frame.clientWidth, h=frame.clientHeight;
+      if(!w || !h)return;
+      const scale=Math.max(1,Math.ceil(Math.max(w*dpr/canvas.width,h*dpr/canvas.height)-1e-6));
+      const width=canvas.width*scale, height=canvas.height*scale;
+      canvas.style.setProperty('--art-w',width/dpr+'px');
+      canvas.style.setProperty('--art-h',height/dpr+'px');
+      canvas.style.setProperty('--art-x',Math.round((w*dpr-width)/2)/dpr+'px');
+      canvas.style.setProperty('--art-y',Math.round((h*dpr-height)/2)/dpr+'px');
+    }
+    resize();
+    const observer=new ResizeObserver(resize);
+    observer.observe(frame);
+    window.addEventListener('resize',resize);
+    return ()=>{observer.disconnect();window.removeEventListener('resize',resize);};
+  }
   function notify(message){
     $('notice').textContent=message;
     clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('notice').textContent='',3100);
@@ -98,6 +118,7 @@
   }
   function finish(result,enc){
     const previous=p.jobId;
+    battlePixels?.();battlePixels=null;
     const active=battle;battle=null;active?.destroy?.();CaladorSpells.endBattle(p);
     const reward=C.resolve(run,result,enc);
     $('worldPane').hidden=false;$('battlePane').hidden=true;$('battlePane').replaceChildren();
@@ -112,10 +133,12 @@
     $('worldPane').hidden=true;$('battlePane').hidden=false;
     try{
       battle=CaladorBattleView.mount($('battlePane'),{player:p,encounter:enc,onFinish:res=>finish(res,enc)});
+      battlePixels=snapScene($('battlePane').querySelector('canvas'));
     }catch(error){CaladorSpells.endBattle(p);$('worldPane').hidden=false;$('battlePane').hidden=true;throw error;}
     window.scrollTo(0,0);
   }
   field=CaladorField.mount($('fieldCanvas'),{site:p.site,job:p.jobId,onTravel:visit,onInteract:()=>openPanel('site')});
+  snapScene($('fieldCanvas'));
   document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>openPanel(b.dataset.go)));
   $('openAtlas').addEventListener('click',()=>{openPanel('map');});
   modal.addEventListener('close',()=>field?.setMap(false));
