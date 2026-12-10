@@ -1,5 +1,13 @@
 # 대륙과 강호
 
+## 칼라도르 턴제 캠페인 0.3.0
+
+[브라우저에서 바로 플레이](https://chsh3462-byte.github.io/continent-and-kangho/calador/) · [Windows x64 다운로드](https://chsh3462-byte.github.io/continent-and-kangho/calador/downloads/Calador-0.3.0-Windows-x64.zip)
+
+모험가로 시작해 13개 거점에서 전직하고, 기사 고정 기술과 450종 마도서를 운용하는 싱글플레이 캠페인입니다. Windows판은 ZIP 전체를 풀고 Calador.exe를 실행하세요. [실행 및 게임 안내](calador/README.md)
+
+## 온라인 오픈월드
+
 [공식 게임](https://chsh3462-byte.github.io/continent-and-kangho/) · [소스 저장소](https://github.com/chsh3462-byte/continent-and-kangho)
 
 HTML5 Canvas와 ES 모듈로 구현한 두 대륙의 2.5D RPG입니다. Firebase 익명 인증과 싱가포르 Realtime Database를 연결해 같은 대륙의 접속자가 협동 플레이합니다. 캐릭터 진행은 기기에 저장하며, 서버 연결 실패 시 로컬 플레이로 전환합니다.

@@ -1,0 +1,1850 @@
+// The project's original native-pixel character art, shared by field and turn combat.
+(() => {
+'use strict';
+const ink = '#23352e';
+const metal = ['#384855', '#617683', '#a3b3ad', '#e0dcca', '#fff1cd'];
+const gold = ['#645032', '#ac7939', '#e0b757', '#ffe49c'];
+const skin = ['#714b44', '#b67a5b', '#dfa47b', '#ffce98', '#ffe4b7'];
+const wood = ['#3f3b2f', '#654b33', '#89633f', '#b58752', '#d9ae67'];
+const jobs = {
+  adventurer: {
+    cloth: ['#443b32', '#79694b', '#aa946a', '#ddc99c'],
+    hair: ['#47372c', '#796044', '#b28a59'],
+    head: 'none',
+    weapon: 'knife',
+  },
+  knight: {
+    cloth: ['#26374e', '#365679', '#4c82a0', '#8fbec5'],
+    hair: ['#60422e', '#a77a48', '#d9ae6e'],
+    head: 'helm',
+    weapon: 'sword',
+  },
+  rogue: {
+    cloth: ['#343047', '#504462', '#7e6484', '#baa0ad'],
+    hair: ['#352d36', '#604552', '#846573'],
+    head: 'hood',
+    weapon: 'knife',
+  },
+  mage: {
+    cloth: ['#403653', '#69507c', '#916e9a', '#c6a3c3'],
+    hair: ['#71513e', '#a18560', '#d9bd83'],
+    head: 'hat',
+    weapon: 'staff',
+  },
+  priest: {
+    cloth: ['#655642', '#aa986d', '#d1c49a', '#f9edc5'],
+    hair: ['#594132', '#976143', '#c99664'],
+    head: 'mitre',
+    weapon: 'wand',
+  },
+  swordsman: {
+    cloth: ['#373e48', '#566679', '#8098a1', '#bdd0c5'],
+    hair: ['#292e36', '#404451', '#656577'],
+    head: 'knot',
+    weapon: 'saber',
+  },
+  shadow: {
+    cloth: ['#38313c', '#643f4a', '#8f5763', '#bb8790'],
+    hair: ['#272c34', '#464353', '#6f6473'],
+    head: 'wrap',
+    weapon: 'knife',
+  },
+  taoist: {
+    cloth: ['#374544', '#59746d', '#87a18c', '#c2c9a4'],
+    hair: ['#323439', '#4b5052', '#707779'],
+    head: 'crown',
+    weapon: 'talisman',
+  },
+  healer: {
+    cloth: ['#4e4b52', '#827079', '#b39498', '#e1c5b5'],
+    hair: ['#302e34', '#574147', '#886166'],
+    head: 'pin',
+    weapon: 'fan',
+  },
+};
+
+function art(w, h, paint) {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  paint(ctx);
+  return canvas;
+}
+function box(c, color, x, y, w, h) {
+  c.fillStyle = color;
+  c.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+}
+function poly(c, color, points) {
+  const ys = points.map((p) => p[1]);
+  for (let y = Math.floor(Math.min(...ys)); y < Math.ceil(Math.max(...ys)); y++) {
+    const xs = [];
+    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+      const a = points[j],
+        b = points[i],
+        cy = y + 0.5;
+      if (a[1] > cy !== b[1] > cy) xs.push(a[0] + ((cy - a[1]) * (b[0] - a[0])) / (b[1] - a[1]));
+    }
+    xs.sort((a, b) => a - b);
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      const start = Math.ceil(xs[i] - 0.5),
+        end = Math.ceil(xs[i + 1] - 0.5);
+      if (end > start) box(c, color, start, y, end - start, 1);
+    }
+  }
+}
+function oval(c, color, x, y, rx, ry) {
+  for (let row = Math.floor(y - ry); row <= y + ry; row++) {
+    const width = rx * Math.sqrt(Math.max(0, 1 - ((row - y) / ry) ** 2));
+    if (width > 0.5)
+      box(c, color, Math.ceil(x - width), row, Math.floor(x + width) - Math.ceil(x - width) + 1, 1);
+  }
+}
+function line(c, col, x1, y1, x2, y2, width = 1) {
+  const n = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1), 1);
+  for (let i = 0; i <= n; i++)
+    box(c, col, x1 + ((x2 - x1) * i) / n, y1 + ((y2 - y1) * i) / n, width, width);
+}
+function shadow(c, x, y, rx, ry) {
+  oval(c, 'rgba(24,41,35,.26)', x, y, rx, ry);
+}
+function diamond(c, col, x, y, r) {
+  poly(c, col, [
+    [x, y - r],
+    [x + r + 1, y],
+    [x, y + r + 1],
+    [x - r, y + 1],
+  ]);
+}
+function sparkle(c, x, y, col) {
+  box(c, col, x - 1, y, 3, 1);
+  box(c, col, x, y - 1, 1, 3);
+}
+
+const pixelCanvas = art;
+function blade(c, x, y, long = true, curved = false) {
+  line(c, metal[0], x, y, x - 9, y - (long ? 17 : 9), 3);
+  line(c, metal[2], x + 1, y, x - 8, y - (long ? 16 : 8), 2);
+  line(c, metal[4], x + 1, y - 1, x - 8, y - (long ? 16 : 8));
+  if (curved) box(c, metal[4], x - 9, y - 18, 1, 3);
+  line(c, gold[0], x - 3, y + 1, x + 4, y - 2, 2);
+  line(c, gold[2], x - 3, y, x + 3, y - 2);
+  line(c, wood[2], x + 1, y + 2, x + 3, y + 5, 2);
+}
+function equipment(c, job, x, y) {
+  switch (job.weapon) {
+    case 'saber':
+    case 'sword':
+    case 'knife':
+      blade(c, x, y, job.weapon !== 'knife', job.weapon === 'saber');
+      break;
+    case 'staff':
+    case 'wand':
+      line(c, wood[0], x + 2, 34, x - 2, 12, 2);
+      line(c, wood[3], x + 2, 33, x - 2, 12);
+      if (job.weapon === 'staff') {
+        diamond(c, '#533e70', x - 2, 11, 4);
+        diamond(c, '#ae83bf', x - 2, 10, 3);
+        box(c, '#edd0e6', x - 3, 8, 2, 2);
+      } else {
+        box(c, gold[1], x - 3, 8, 3, 9);
+        box(c, gold[2], x - 5, 10, 7, 3);
+        box(c, gold[3], x - 3, 10, 3, 1);
+      }
+      break;
+    case 'talisman':
+      poly(c, '#b19350', [
+        [x - 4, y - 8],
+        [x + 3, y - 10],
+        [x + 5, y - 1],
+        [x, y + 1],
+      ]);
+      poly(c, '#f3d99a', [
+        [x - 3, y - 8],
+        [x + 2, y - 9],
+        [x + 4, y - 2],
+        [x, y],
+      ]);
+      box(c, '#ae6645', x, y - 7, 2, 4);
+      box(c, '#ae6645', x - 1, y - 5, 4, 1);
+      break;
+    case 'fan':
+      poly(c, '#936754', [
+        [x, y],
+        [x - 8, y - 5],
+        [x - 7, y - 9],
+        [x - 2, y - 12],
+        [x + 4, y - 10],
+        [x + 5, y - 7],
+      ]);
+      poly(c, '#ead5bb', [
+        [x, y - 1],
+        [x - 7, y - 6],
+        [x - 5, y - 9],
+        [x - 2, y - 11],
+        [x + 3, y - 9],
+        [x + 3, y - 7],
+      ]);
+      line(c, wood[3], x, y - 1, x - 3, y - 9);
+      line(c, wood[3], x, y - 1, x + 1, y - 8);
+      break;
+  }
+}
+function person(c, kind, dir, frame) {
+  const job = jobs[kind] || jobs.knight,
+    p = job.cloth,
+    h = job.hair;
+  const side = dir === 2 || dir === 6,
+    diag = dir % 2 === 1,
+    back = dir >= 3 && dir <= 5;
+  if (dir > 4) {
+    c.translate(38, 0);
+    c.scale(-1, 1);
+  }
+  shadow(c, 19, 37, 11, 2);
+  const step = [0, -1, 0, 1][frame % 4],
+    bob = frame % 2 === 1 ? -1 : 0;
+  c.translate(0, bob);
+  const head = side ? -3 : diag ? -1 : 0;
+  // Boots, heel and reflected light are distinct from the cloak silhouette.
+  for (const [x, dy] of [
+    [14, step],
+    [21, -step],
+  ]) {
+    box(c, ink, x, 29, 5, 7 + dy);
+    box(c, wood[1], x + 1, 31, 3, 3 + dy);
+    box(c, wood[0], x - 1, 35 + dy, 6, 2);
+    box(c, wood[3], x, 34 + dy, 3, 1);
+  }
+  poly(c, ink, [
+    [13, 17],
+    [23, 16],
+    [27, 20],
+    [27, 27],
+    [30, 31],
+    [25, 34],
+    [19, 32],
+    [15, 34],
+    [9, 31],
+    [12, 26],
+  ]);
+  poly(c, p[1], [
+    [14, 18],
+    [23, 18],
+    [25, 21],
+    [26, 28],
+    [28, 31],
+    [24, 32],
+    [20, 30],
+    [15, 32],
+    [11, 30],
+  ]);
+  poly(c, p[2], [
+    [15, 19],
+    [22, 18],
+    [24, 22],
+    [23, 28],
+    [26, 31],
+    [22, 30],
+    [18, 29],
+    [15, 31],
+    [13, 30],
+  ]);
+  if (!back) {
+    if (kind === 'knight') {
+      poly(c, metal[1], [
+        [14, 19],
+        [23, 19],
+        [24, 24],
+        [22, 28],
+        [15, 27],
+        [13, 23],
+      ]);
+      box(c, metal[2], 15, 20, 7, 3);
+      box(c, metal[3], 15, 20, 5, 1);
+      for (let x = 14; x < 24; x += 3) box(c, metal[3], x, 24, 2, 1);
+    } else {
+      line(c, p[3], 14, 18, 20, 25, 2);
+      line(c, p[0], 22, 19, 18, 24);
+      line(c, p[3], 23, 19, 19, 24);
+    }
+    box(c, wood[0], 14, 27, 10, 2);
+    box(c, gold[2], 18, 27, 3, 2);
+  } else {
+    poly(c, p[1], [
+      [13, 18],
+      [24, 17],
+      [25, 23],
+      [28, 31],
+      [24, 32],
+      [20, 30],
+      [15, 32],
+      [11, 31],
+      [14, 25],
+    ]);
+    line(c, p[3], 14, 19, 13, 27);
+    line(c, p[0], 22, 20, 24, 29);
+    box(c, p[2], 16, 24, 2, 6);
+  }
+  if (!back || diag) equipment(c, job, 9, 25 + step);
+  for (const x of [10, 23]) {
+    box(c, p[0], x, 20, 5, 6);
+    box(c, kind === 'knight' ? metal[2] : p[2], x, 20, 4, 4);
+    box(c, p[3], x, 20, 3, 1);
+    box(c, skin[0], x + (x === 10 ? -1 : 1), 25 + step, 4, 4);
+    box(c, skin[2], x + (x === 10 ? -1 : 1), 25 + step, 3, 2);
+  }
+  if (kind === 'knight' && !back) {
+    poly(c, metal[0], [
+      [24, 23],
+      [31, 22],
+      [32, 24],
+      [31, 30],
+      [27, 33],
+      [24, 30],
+    ]);
+    poly(c, metal[2], [
+      [25, 24],
+      [30, 23],
+      [31, 25],
+      [30, 29],
+      [27, 31],
+      [25, 29],
+    ]);
+    poly(c, p[1], [
+      [26, 25],
+      [30, 24],
+      [29, 29],
+      [27, 30],
+      [26, 28],
+    ]);
+    box(c, gold[2], 27, 25, 1, 4);
+  }
+  c.translate(head, 0);
+  poly(c, h[0], [
+    [12, 9],
+    [14, 5],
+    [21, 4],
+    [25, 7],
+    [26, 11],
+    [25, 16],
+    [22, 19],
+    [16, 19],
+    [12, 16],
+  ]);
+  if (!back) {
+    poly(c, skin[1], [
+      [13, 10],
+      [23, 9],
+      [25, 12],
+      [24, 16],
+      [21, 18],
+      [17, 18],
+      [13, 15],
+    ]);
+    box(c, skin[2], 14, 11, 9, 4);
+    box(c, skin[3], 14, 11, 7, 2);
+    box(c, skin[2], 16, 14, 6, 3);
+    if (side) {
+      box(c, skin[2], 11, 13, 3, 2);
+      box(c, ink, 14, 12, 2, 2);
+    } else {
+      box(c, ink, 14 - (diag ? 1 : 0), 12, 2, 2);
+      box(c, ink, 20 - (diag ? 1 : 0), 12, 2, 2);
+      box(c, skin[3], 17, 14, 2, 1);
+    }
+    box(c, skin[0], 17 - (side ? 2 : 0), 16, 3, 1);
+    box(c, skin[2], 23, 13, 2, 2);
+  } else {
+    box(c, h[1], 14, 10, 10, 7);
+    box(c, h[2], 14, 11, 3, 4);
+  }
+  if (job.head === 'helm') {
+    poly(c, metal[0], [
+      [11, 10],
+      [13, 5],
+      [18, 3],
+      [23, 4],
+      [26, 7],
+      [26, 13],
+      [23, 14],
+      [22, 10],
+      [15, 10],
+      [13, 13],
+      [11, 13],
+    ]);
+    poly(c, metal[1], [
+      [12, 10],
+      [14, 6],
+      [19, 4],
+      [23, 5],
+      [25, 8],
+      [25, 11],
+      [22, 9],
+      [15, 9],
+    ]);
+    box(c, metal[2], 15, 6, 7, 2);
+    box(c, metal[3], 15, 6, 4, 1);
+    box(c, gold[2], 12, 10, 12, 1);
+    box(c, metal[2], 23, 10, 2, 5);
+    poly(c, p[1], [
+      [16, 5],
+      [17, 2],
+      [22, 1],
+      [24, 2],
+      [26, 2],
+      [24, 4],
+      [20, 3],
+      [18, 5],
+    ]);
+    box(c, p[3], 18, 2, 5, 1);
+  } else if (job.head === 'hat' || job.head === 'mitre') {
+    const hat = job.head === 'hat';
+    poly(c, p[0], [
+      [10, 10],
+      [14, 8],
+      [16, 3],
+      [hat ? 23 : 20, 0],
+      [24, 8],
+      [28, 11],
+      [24, 12],
+      [14, 12],
+    ]);
+    poly(c, p[2], [
+      [12, 10],
+      [16, 8],
+      [17, 4],
+      [hat ? 22 : 20, 2],
+      [23, 8],
+      [25, 10],
+    ]);
+    box(c, gold[2], 15, 8, 9, 2);
+    box(c, p[3], 17, 4, 2, 3);
+  } else if (job.head === 'hood' || job.head === 'wrap') {
+    poly(c, p[0], [
+      [10, 11],
+      [12, 6],
+      [16, 3],
+      [23, 4],
+      [26, 8],
+      [26, 16],
+      [24, 19],
+      [22, 16],
+      [23, 10],
+      [17, 9],
+      [12, 13],
+    ]);
+    poly(c, p[2], [
+      [12, 10],
+      [14, 6],
+      [18, 4],
+      [22, 5],
+      [24, 8],
+      [18, 7],
+    ]);
+    if (!back) {
+      box(c, p[1], 13, 15, 11, 3);
+      box(c, p[2], 13, 15, 6, 1);
+    }
+  } else {
+    poly(c, h[0], [
+      [11, 12],
+      [12, 7],
+      [16, 4],
+      [22, 4],
+      [26, 8],
+      [25, 16],
+      [24, 18],
+      [22, 15],
+      [23, 10],
+      [19, 9],
+      [17, 11],
+      [16, 9],
+      [13, 12],
+    ]);
+    poly(c, h[1], [
+      [13, 8],
+      [16, 5],
+      [21, 5],
+      [24, 7],
+      [20, 7],
+      [18, 8],
+      [16, 7],
+    ]);
+    box(c, h[2], 15, 6, 4, 1);
+    if (job.head === 'pin') {
+      oval(c, h[0], 23, 6, 4, 4);
+      line(c, gold[2], 20, 7, 28, 3);
+      box(c, p[3], 26, 2, 2, 2);
+    } else {
+      oval(c, h[0], 19, 4, 4, 3);
+      box(c, job.head === 'crown' ? gold[2] : p[2], 16, 5, 7, 1);
+      if (job.head === 'crown') box(c, gold[2], 18, 0, 2, 3);
+    }
+  }
+}
+function creature(c, kind, dir, frame, east) {
+  if (dir > 4) {
+    c.translate(38, 0);
+    c.scale(-1, 1);
+  }
+  const bob = frame % 2,
+    step = [0, 1, 0, -1][frame % 4],
+    back = dir >= 3 && dir <= 5;
+  const front = dir === 0 || dir === 4,
+    side = dir === 2 || dir === 6;
+  shadow(c, 19, 37, kind === 'slime' ? 10 : 14, 2);
+  c.translate(0, -bob);
+  if (kind === 'slime') {
+    const p = east
+      ? ['#384f4d', '#5c8784', '#86b4a2', '#c0cf9c']
+      : ['#3e6147', '#648c54', '#9dbd6c', '#e2e5a1'];
+    oval(c, p[0], 19, 30, 11, 7);
+    oval(c, p[1], 19, 28, 10, 8);
+    oval(c, p[2], 17, 26, 7, 6);
+    box(c, p[3], 14, 22, 4, 2);
+    if (!back) {
+      const x = front ? 16 : 14;
+      box(c, ink, x - 1, 29, 2, 3);
+      if (!side) box(c, ink, x + 6, 29, 2, 3);
+      box(c, p[3], x - 1, 29, 1, 1);
+    } else {
+      box(c, p[2], front ? 17 : 21, 29, 4, 2);
+      box(c, p[3], front ? 18 : 22, 28, 2, 1);
+    }
+    return;
+  }
+  const wolf = kind === 'wolf';
+  const p = wolf
+    ? east
+      ? ['#414b50', '#68757a', '#929b96', '#c0c2aa']
+      : ['#38464a', '#627274', '#89958d', '#c5c3a4']
+    : east
+      ? ['#503e34', '#806447', '#a8875c', '#d2ad76']
+      : ['#503e37', '#795847', '#a57655', '#cca780'];
+  const bodyX = front ? 20 : 22,
+    bodyW = front ? 8 : 11,
+    bodyY = front ? 25 : 26;
+  // Tail opposite the muzzle makes diagonal, side and rear silhouettes readable.
+  if (!front) {
+    const tailY = back ? 19 : 24;
+    poly(c, p[0], [
+      [26, 26],
+      [30, tailY],
+      [34, tailY - 7],
+      [36, tailY - 9],
+      [36, tailY - 1],
+      [32, tailY + 4],
+      [27, 29],
+    ]);
+    poly(c, p[2], [
+      [28, 26],
+      [32, tailY],
+      [35, tailY - 5],
+      [34, tailY],
+      [31, tailY + 3],
+    ]);
+  }
+  for (const [x, d] of [
+    [bodyX - bodyW + 2, step],
+    [bodyX + bodyW - 4, -step],
+    [bodyX - 2, -step],
+  ]) {
+    box(c, p[0], x, 28, 4, 7 + d);
+    box(c, p[1], x + 1, 28, 2, 5 + d);
+    box(c, p[0], x - 1, 34 + d, 5, 2);
+  }
+  oval(c, p[0], bodyX, bodyY, bodyW + 1, 8);
+  oval(c, p[1], bodyX, bodyY - 1, bodyW, 7);
+  oval(c, p[2], bodyX - 1, bodyY - 3, bodyW - 2, 4);
+  box(c, p[3], bodyX - 4, bodyY - 6, 5, 1);
+  const hx = front ? 19 : side ? 9 : 12,
+    hy = back ? 18 : 24;
+  for (const x of [hx - 5, hx + 2]) {
+    poly(c, p[0], [
+      [x - 1, hy - 2],
+      [x, hy - (wolf ? 11 : 8)],
+      [x + 5, hy - 4],
+      [x + 4, hy],
+    ]);
+    poly(c, p[2], [
+      [x, hy - 3],
+      [x + 1, hy - 8],
+      [x + 3, hy - 4],
+    ]);
+  }
+  oval(c, p[0], hx, hy + 1, 7, 7);
+  oval(c, p[2], hx, hy, 6, 6);
+  if (wolf)
+    poly(c, p[3], [
+      [hx - 5, hy + 1],
+      [hx - 2, hy + 2],
+      [hx + 1, hy + 2],
+      [hx + 6, hy],
+      [hx + 4, hy + 5],
+      [hx, hy + 8],
+      [hx - 3, hy + 6],
+    ]);
+  if (!back) {
+    const fx = front ? hx : hx - 3;
+    if (wolf) {
+      box(c, p[3], fx - 3, hy + 2, 6, 3);
+      box(c, ink, fx - 2, hy + 2, 3, 2);
+    } else {
+      oval(c, '#825b4b', fx, hy + 4, 5, 3);
+      box(c, '#bd8a6c', fx - 3, hy + 2, 6, 2);
+      box(c, p[0], fx - 2, hy + 4, 1, 1);
+      box(c, p[0], fx + 1, hy + 4, 1, 1);
+      box(c, '#e1cea2', fx + 3, hy + 3, 2, 3);
+      if (front) box(c, '#e1cea2', fx - 4, hy + 3, 2, 3);
+    }
+    box(c, ink, fx - 4, hy - 1, 2, 2);
+    if (!side) box(c, ink, fx + 3, hy - 1, 2, 2);
+    box(c, '#e2b974', fx - 4, hy - 1, 1, 1);
+  } else {
+    poly(c, p[1], [
+      [hx - 6, hy + 1],
+      [hx - 2, hy + 2],
+      [hx + 1, hy + 4],
+      [hx + 6, hy + 1],
+      [hx + 4, hy + 6],
+      [hx, hy + 8],
+    ]);
+    if (front)
+      poly(c, p[0], [
+        [18, 27],
+        [23, 27],
+        [22, 33],
+        [19, 36],
+        [17, 33],
+      ]);
+  }
+}
+
+// Frames are sampled at 20 fps. Combat timers run independently of visual hit-stop.
+const AnimState = Object.freeze({
+  idle: 'idle',
+  walk: 'walk',
+  run: 'run',
+  attack: 'attack',
+  skill: 'skill',
+  hurt: 'hurt',
+  guard: 'guard',
+  pray: 'pray',
+  channel: 'channel',
+  summon: 'summon',
+  stealth: 'stealth',
+  revive: 'revive',
+  phaseShift: 'phaseShift',
+  ultimate: 'ultimate',
+});
+
+function motion(state, pose, duration, ...effects) {
+  return {
+    state,
+    pose,
+    duration,
+    effects,
+    anticipation: 0.27,
+    active: 0.54,
+    hitStop: ['attack', 'ultimate'].includes(state) ? 48 : 0,
+  };
+}
+const strike = (pose, ...fx) => motion('attack', pose, 720, ...fx);
+const brace = (...fx) => motion('guard', 'brace', 930, ...fx);
+const cast = (pose, ...fx) => motion('channel', pose, 950, ...fx);
+const ultimate = (pose, ...fx) => motion('ultimate', pose, 1560, ...fx);
+function visual(name, description, silhouette, colors, motionSet, phaseVisuals = {}) {
+  const [helmet, weapon, shield, cloak, build] = silhouette.split(' ');
+  const [dark, steel, light, cloth, trim, glow] = colors.split(' ').map((value) => '#' + value);
+  return {
+    name,
+    appearance: {
+      description,
+      helmet,
+      weapon,
+      shield,
+      cloak,
+      build,
+      palette: { dark, steel, light, cloth, trim, glow },
+    },
+    motionSet,
+    vfxSet: Object.fromEntries(Object.entries(motionSet).map(([key, m]) => [key, m.effects])),
+    phaseVisuals,
+  };
+}
+const knightVisualSpecs = {
+  knight: visual(
+    '기사',
+    '철제 반투구와 판금 흉갑, 짧은 청색 망토와 원형 방패',
+    'open sword round short regular',
+    '354451 748792 b8c7c2 385f82 c9ae6f d7f6ff',
+    {
+      강타: strike('overhead', 'arc'),
+      '방패 올리기': brace('guardRing'),
+      '기사단의 결의': ultimate('salute', 'rune', 'ascend'),
+    },
+  ),
+  paladin: visual(
+    '성기사',
+    '금장 백은 갑옷, 십자 문양 방패와 백금 망토',
+    'crested longsword cross mantle regular',
+    '635e55 b3b4a9 f2ead3 b9a880 e8bf6e fff4b6',
+    {
+      기도: motion('pray', 'kneel', 1400, 'rune', 'ascend'),
+      '성광 베기': strike('sweep', 'arc', 'cross'),
+      '성역 선포': ultimate('plant', 'rune', 'dome'),
+    },
+  ),
+  templar: visual(
+    '템플러',
+    '두꺼운 성전 판금과 성휘 견갑, 백색 서코트와 타워 실드',
+    'great sword tower surcoat broad',
+    '525b67 a2afae dedecb c6c6ac d5b661 ffed9a',
+    {
+      '신성 방벽': brace('dome'),
+      '빛의 연격': strike('combo', 'multiArc', 'ripple'),
+      '성전의 깃발': ultimate('plant', 'banner', 'rune'),
+    },
+  ),
+  crusader: visual(
+    '성전 기사단장',
+    '날개 왕관 투구와 금장 풀플레이트, 성검과 긴 성휘 망토',
+    'wingcrown holyblade tower royal broad',
+    '72613c c8aa68 ffeab9 d4cbb3 f3cf65 fff5c7',
+    {
+      '절대 수호진': motion('guard', 'spread', 1050, 'rune', 'dome'),
+      '천상의 일격': strike('overhead', 'lightning', 'ripple'),
+      '불멸의 성전사': ultimate('salute', 'pillar', 'skySeal', 'ascend'),
+    },
+  ),
+  inquisitor: visual(
+    '단죄관',
+    '날개 칼라의 청회색 중갑과 뾰족한 십자가형 심판검',
+    'visor greatsword none collar regular',
+    '3b4457 768398 acb7bf 435675 bba773 f9cc9d',
+    {
+      '이단 낙인': cast('point', 'brand'),
+      '단죄의 검': strike('leap', 'judgment', 'ripple'),
+      '심판의 낙뢰': ultimate('point', 'brand', 'lightning'),
+    },
+  ),
+  highInquisitor: visual(
+    '대심문관',
+    '붉은 금장 스톨, 후광과 날개 장식, 거대한 심판검',
+    'mitre judgeblade none halo broad',
+    '51414a 95878a d7c6af 9f4542 e2b573 ffb79b',
+    {
+      '죄악 청산': strike('combo', 'brand', 'multiArc'),
+      '신벌의 사슬': cast('spread', 'chains'),
+      '최후의 대심판': ultimate('plant', 'judgment', 'brand', 'detonate'),
+    },
+  ),
+  warlord: visual(
+    '전쟁군주',
+    '긁힌 붉은 철갑, 붉은 깃털과 도끼날 전투검',
+    'plume cleaver buckler torn broad',
+    '503d3d 947269 c3977d 9b483b c48a53 ff9f6a',
+    {
+      '전장의 함성': cast('roar', 'roar', 'sparks'),
+      '돌파 강타': strike('dash', 'speed', 'dust'),
+      '무한 전선의 패기': ultimate('roar', 'banner', 'roar'),
+    },
+  ),
+  dragon: visual(
+    '드래곤 나이트',
+    '용린 건틀릿과 뿔 투구, 붉은 용문장 망토와 드래곤 랜스',
+    'horns lance scale scaled regular',
+    '523f39 98634e d2986a 923c36 c4a356 ffab62',
+    {
+      '용창 돌격': strike('thrust', 'speed', 'lance'),
+      '화염 비늘 갑주': brace('flame', 'scales'),
+      용인화: ultimate('roar', 'flame', 'ripple'),
+      '용의 축복': ultimate('salute', 'blessing', 'pillar'),
+    },
+    {
+      용인화: { form: 'drake', aura: 'flame' },
+      '용의 축복': { form: 'blessed', aura: 'blessing' },
+    },
+  ),
+  dragonLord: visual(
+    '용기사단장',
+    '용왕의 뿔 투구와 용익 장식, 대형 용살창',
+    'dragoncrown dragonspear scale wings broad',
+    '554337 b58a59 e8be80 a7533e e4bd61 ffbb7b',
+    {
+      '비룡 강하': strike('leap', 'ripple', 'dust'),
+      '용왕의 포효': cast('roar', 'roar', 'flame'),
+      '진·용인화': ultimate('roar', 'dragon', 'flame', 'storm'),
+      '진·용의 축복': ultimate('salute', 'dragon', 'blessing', 'storm'),
+    },
+    {
+      용인화: { form: 'drake', aura: 'flame' },
+      '용의 축복': { form: 'blessed', aura: 'blessing' },
+    },
+  ),
+  juggernaut: visual(
+    '저거너트',
+    '초중갑과 겹겹이 쌓인 거대 견갑, 전투 망치와 중방패',
+    'slit hammer slab short heavy',
+    '424d51 717d7b acb0a1 535e58 a5a078 f4ce8d',
+    {
+      '분쇄 돌진': strike('dash', 'dust', 'ripple'),
+      '강철 피부': brace('scales', 'sparks'),
+      '불굴의 거인': ultimate('brace', 'pillar', 'ripple'),
+    },
+  ),
+  bastion: visual(
+    '바스티온',
+    '성벽 여장을 닮은 요새 중갑, 성채 방패에 새긴 왕실 문장',
+    'battlement maul fort fortress heavy',
+    '414b4d 737e76 a9b49d 54645d b4a374 ddd39c',
+    {
+      '대지 고정': brace('fracture', 'ripple'),
+      '요새 파쇄타': strike('slam', 'fracture', 'dust'),
+      '난공불락의 성벽': ultimate('brace', 'walls', 'rune'),
+    },
+  ),
+  black: visual(
+    '흑기사',
+    '자주빛 트림의 흑철 갑옷, 흑검과 어두운 망토',
+    'barbed darkblade kite torn regular',
+    '272831 4b475b 80718a 45364e 977698 be86e0',
+    {
+      '마기 흡수': cast('reach', 'drain'),
+      '어둠의 일격': strike('low', 'arc', 'smoke'),
+      '칠흑의 장막': ultimate('spread', 'smoke', 'rune'),
+    },
+  ),
+  hell: visual(
+    '혈기사',
+    '가시 돋은 흑색·핏빛 갑옷, 찢어진 박쥐 망토와 혈검',
+    'fang bloodblade spikes bat regular',
+    '302831 6c4350 a46973 762e41 ba686d ff8192',
+    {
+      '피의 베기': strike('sweep', 'arc', 'drain'),
+      '혈액 갑옷': brace('bloodMist', 'dome'),
+      '진홍의 만찬': ultimate('spread', 'bloodMist', 'bloodflower', 'drain'),
+    },
+  ),
+  blood: visual(
+    '블러드 워든',
+    '혈왕관과 핏빛 결정 대검, 길게 늘어지는 진홍 망토',
+    'bloodcrown crystalblade none royal broad',
+    '382a38 7a4653 bd7078 8c3547 db7f83 ff8c9c',
+    {
+      '혈왕의 창': strike('thrust', 'lance', 'drain'),
+      '핏빛 각성': cast('roar', 'bloodMist', 'ascend'),
+      '블러드 진화: 심홍의 군주': ultimate('spread', 'bloodflower', 'flame', 'ripple'),
+    },
+  ),
+  shadow: visual(
+    '섀도우 나이트',
+    '눈매를 가리는 두건, 경량 흑갑과 그림자 천, 날렵한 검',
+    'hood rapier none scarf light',
+    '282b38 48465b 74718b 393747 8973a3 b49bdc',
+    {
+      '그림자 습격': motion('stealth', 'dash', 820, 'ghosts', 'arc'),
+      '영혼 잠식': cast('reach', 'tendrils', 'drain'),
+      '암영 분신난무': ultimate('combo', 'ghosts', 'multiArc'),
+    },
+  ),
+  phantom: visual(
+    '팬텀 나이트',
+    '부유하는 반투명 망령 갑주와 푸른 영혼 불꽃의 검',
+    'wraith spiritblade none ghost light',
+    '303949 526876 8ca6a8 50576d 9b98c0 9ae4f5',
+    {
+      '망령의 일섬': strike('dash', 'speed', 'arc'),
+      유령화: motion('stealth', 'float', 970, 'ghosts', 'smoke'),
+      '사령 군단의 밤': ultimate('spread', 'legion', 'multiArc'),
+    },
+  ),
+  death: visual(
+    '데스나이트',
+    '골격 모티프의 칠흑 장갑, 빛나는 냉기 룬 대검과 사신 망토',
+    'skull runeblade none reaper broad',
+    '262e3b 465565 83919b 383847 9aa9a8 80cfe9',
+    {
+      '부패의 저주': cast('spread', 'rune', 'tendrils'),
+      '망자 소환': motion('summon', 'plant', 1100, 'summonCircle', 'ascend'),
+      '혹한의 룬검': strike('overhead', 'ice', 'arc'),
+      '영혼 강탈': cast('reach', 'drain', 'souls'),
+      '사신의 영혼 수확': ultimate('sweep', 'souls', 'skySeal', 'drain'),
+    },
+    { stack: { aura: 'souls', rate: 'tempStatLevel' } },
+  ),
+  dullahan: visual(
+    '듀라한',
+    '목에서 마기가 피어나는 목 없는 기사, 무거운 저주갑과 마검·방패',
+    'headless curseblade kite torn broad',
+    '2f303b 51495c 8c798b 4e3644 a07881 dc8caa',
+    {
+      '마기 참격': strike('sweep', 'arc', 'smoke'),
+      '단두대의 춤': strike('combo', 'multiArc', 'speed'),
+      '목 없는 기사의 절규': ultimate('roar', 'roar', 'tendrils', 'storm'),
+    },
+    {
+      1: { form: 'headless', aura: 'mist' },
+      2: { form: 'frenzy', aura: 'flame' },
+      3: { form: 'severed', aura: 'storm' },
+    },
+  ),
+};
+
+
+
+// Native art pixels; helmets, plumes and weapons sit outside the anatomical height.
+const PIXEL_KNIGHT_GEOMETRY = Object.freeze({
+  width: 128,
+  height: 112,
+  footX: 64,
+  footY: 90,
+  bodyHeight: 38,
+  headHeight: 16,
+  bodyToHead: 38 / 16,
+  directions: 8,
+  frames: 13,
+});
+const PIXEL_KNIGHT_LAYERS = Object.freeze([
+  'cape',
+  'armor',
+  'headgear',
+  'weapon',
+  'shield',
+  'aura',
+]);
+const DIRECTION_NAMES = Object.freeze([
+  '남',
+  '남서',
+  '서',
+  '북서',
+  '북',
+  '북동',
+  '동',
+  '남동',
+]);
+const tiers = {
+  knight: 1,
+  paladin: 2,
+  warlord: 2,
+  black: 2,
+  templar: 3,
+  inquisitor: 3,
+  dragon: 3,
+  juggernaut: 3,
+  hell: 3,
+  shadow: 3,
+  crusader: 4,
+  highInquisitor: 4,
+  dragonLord: 4,
+  bastion: 4,
+  blood: 4,
+  phantom: 4,
+  death: 'hidden',
+  dullahan: 'hidden',
+};
+const loop = (state, duration) => ({
+  state,
+  pose: state,
+  duration,
+  effects: [],
+  hitStop: 0,
+  loop: true,
+});
+const fallbackRevive = {
+  state: 'revive',
+  pose: 'revive',
+  duration: 1350,
+  effects: ['pillar', 'rune'],
+  hitStop: 0,
+};
+function shade(hex, factor) {
+  return (
+    '#' +
+    hex
+      .slice(1)
+      .match(/../g)
+      .map((v) =>
+        Math.min(255, Math.round(parseInt(v, 16) * factor))
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('')
+  );
+}
+function freeze(value) {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.values(value).forEach(freeze);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+// The existing combat motion names remain authoritative, so skills and artwork stay aligned.
+const pixelKnightSprites = freeze(
+  Object.fromEntries(
+    Object.entries(knightVisualSpecs).map(([id, spec]) => {
+      const a = spec.appearance,
+        p = a.palette;
+      const motions = Object.values(spec.motionSet);
+      const attack = motions.find((m) => m.state === 'attack') || {
+        state: 'attack',
+        pose: 'sweep',
+        duration: 620,
+        effects: ['arc'],
+        hitStop: 48,
+      };
+      const skill = motions.find((m) => !['attack', 'ultimate'].includes(m.state)) || attack;
+      return [
+        id,
+        {
+          id,
+          name: spec.name,
+          tier: tiers[id],
+          description: a.description,
+          geometry: PIXEL_KNIGHT_GEOMETRY,
+          palette: {
+            outline: shade(p.dark, 0.66),
+            shadow: p.dark,
+            midtone: p.steel,
+            highlight: p.light,
+            cloth: p.cloth,
+            clothShadow: shade(p.cloth, 0.68),
+            clothLight: shade(p.cloth, 1.3),
+            trim: p.trim,
+            glow: p.glow,
+          },
+          parts: {
+            headgear: { type: a.helmet, anchor: [0, -30] },
+            armor: { type: a.build, anchor: [0, -20], engraving: tiers[id] },
+            cape: { type: a.cloak, anchor: [0, -24] },
+            weapon: { type: a.weapon, anchor: [-8, -16] },
+            shield: { type: a.shield, anchor: [8, -15] },
+            aura: { type: id, color: p.glow },
+          },
+          motions: {
+            idle: loop('idle', 1200),
+            walk: loop('walk', 640),
+            attack: { ...attack },
+            skill: { ...skill, state: 'skill' },
+            ultimate: { ...motions.find((m) => m.state === 'ultimate') },
+            revive: { ...fallbackRevive },
+          },
+          skillMotions: structuredClone(spec.motionSet),
+          forms: structuredClone(spec.phaseVisuals),
+        },
+      ];
+    }),
+  ),
+);
+
+function knightLayerOrder(direction = 0) {
+  const dir = ((Math.round(direction) % 8) + 8) % 8;
+  if (dir >= 3 && dir <= 5) return ['weapon', 'shield', 'armor', 'cape', 'headgear', 'aura'];
+  if (dir === 2 || dir === 6) return ['cape', 'shield', 'armor', 'headgear', 'weapon', 'aura'];
+  return ['cape', 'armor', 'headgear', 'weapon', 'shield', 'aura'];
+}
+
+// Hold at the actual contact frame, then resume without changing combat simulation time.
+
+const outline = '#292e37';
+const headSkin = '#d1a284';
+const twoPi = 2 * Math.PI;
+const extent = PIXEL_KNIGHT_GEOMETRY.width;
+function wing(c, x, y, sign, scale, p) {
+  const points = [
+    [0, 1],
+    [3, -4],
+    [11, -8],
+    [18, -17],
+    [17, -6],
+    [13, -1],
+    [12, 5],
+    [9, 3],
+    [5, 8],
+    [3, 5],
+    [0, 9],
+  ];
+  const shape = points.map(([dx, dy]) => [x + sign * dx * scale, y + dy * scale]);
+  poly(c, p.dark, shape);
+  for (const [end, up] of [
+    [16, -12],
+    [12, -4],
+    [8, 2],
+  ]) {
+    line(c, p.cloth, x, y + 3, x + end * sign * scale, y + up * scale, 2);
+    line(c, p.trim, x + sign, y + 1, x + (end - 1) * sign * scale, y + up * scale);
+  }
+}
+function cloak(c, a, w, bob, back) {
+  const p = a.palette;
+  const short = a.cloak === 'short',
+    long = ['royal', 'surcoat', 'reaper', 'ghost', 'fortress'].includes(a.cloak);
+  const end = short ? -9 : long ? -1 : -4,
+    flare = a.cloak === 'scarf' ? 16 : 11;
+  if (a.cloak === 'halo') {
+    for (let i = 0; i < 16; i++) {
+      const theta = (i * twoPi) / 16;
+      diamond(c, p.trim, Math.cos(theta) * 13, -29 + Math.sin(theta) * 12, 1);
+    }
+    wing(c, -5, -24, -1, 0.64, p);
+    wing(c, 5, -24, 1, 0.64, p);
+  }
+  if (a.cloak === 'wings' || a.cloak === 'bat') {
+    const scale = a.cloak === 'wings' ? 0.83 : 0.68;
+    wing(c, -5, -23, -1, scale, p);
+    wing(c, 5, -23, 1, scale, p);
+  }
+  poly(c, p.dark, [
+    [-w, -24],
+    [w, -24],
+    [w + 1, -15],
+    [flare + bob, end - 1],
+    [9, end - 2],
+    [7, end + 1],
+    [2, end - 2],
+    [-3, end],
+    [-7, end - 2],
+    [-flare, end + 1],
+    [-w, -15],
+  ]);
+  poly(c, p.cloth, [
+    [-w + 1, -23],
+    [w - 1, -23],
+    [w, -15],
+    [flare - 1 + bob, end - 2],
+    [9, end - 3],
+    [7, end],
+    [2, end - 3],
+    [-3, end - 1],
+    [-6, end - 3],
+    [-flare + 2, end - 1],
+    [-w + 1, -15],
+  ]);
+  if (back || long) {
+    line(c, p.trim, -w + 1, -19, -flare + 3, end - 2);
+    line(c, p.dark, 3, -17, 6, end - 2);
+  }
+  if (a.cloak === 'collar' || a.cloak === 'reaper') {
+    poly(c, p.cloth, [
+      [-10, -31],
+      [-2, -24],
+      [9, -30],
+      [7, -20],
+      [-5, -20],
+    ]);
+    line(c, p.trim, -10, -31, -2, -24);
+  }
+}
+function helm(c, a, x, y, back, side) {
+  const p = a.palette,
+    h = a.helmet;
+  if (h === 'headless') {
+    oval(c, outline, x, y + 6, 4, 2);
+    box(c, p.glow, x - 2, y + 5, 2, 1);
+    return;
+  }
+  c.save();
+  c.translate(x, y);
+  if (h === 'hood' || h === 'wraith') {
+    poly(c, p.dark, [
+      [-7, 2],
+      [-6, -4],
+      [-1, -8],
+      [5, -6],
+      [8, -1],
+      [7, 8],
+      [3, 10],
+      [-6, 8],
+    ]);
+    poly(c, p.cloth, [
+      [-6, 1],
+      [-5, -3],
+      [-1, -6],
+      [4, -5],
+      [6, -2],
+      [2, -3],
+      [-2, -2],
+    ]);
+    if (!back) {
+      box(c, outline, -5, 0, 9, 5);
+      box(c, p.glow, -4, 1, 2, 1);
+      if (!side) box(c, p.glow, 1, 1, 2, 1);
+      line(c, p.steel, -5, 4, 4, 3, 2);
+    }
+    c.restore();
+    return;
+  }
+  poly(c, p.dark, [
+    [-7, -1],
+    [-5, -5],
+    [-1, -7],
+    [5, -6],
+    [7, -2],
+    [7, 5],
+    [3, 8],
+    [-4, 8],
+    [-6, 4],
+  ]);
+  poly(c, p.steel, [
+    [-6, -1],
+    [-4, -4],
+    [0, -6],
+    [4, -5],
+    [6, -2],
+    [5, 4],
+    [3, 7],
+    [-3, 7],
+    [-5, 3],
+  ]);
+  line(c, p.light, -5, -2, 0, -5, 2);
+  box(c, p.trim, -5, -1, 10, 1);
+  if (!back) {
+    const open = ['open', 'crested', 'plume'].includes(h);
+    poly(c, open ? headSkin : outline, [
+      [-6, 0],
+      [4, 0],
+      [4, 4],
+      [1, 6],
+      [-3, 6],
+      [-5, 4],
+    ]);
+    if (open) {
+      box(c, outline, -5, 1, 2, 2);
+      if (!side) box(c, outline, 0, 1, 2, 2);
+      box(c, '#ffe1ab', -3, 3, 2, 1);
+    } else {
+      box(c, p.glow, -5, 1, side ? 4 : 3, 1);
+      if (!side) box(c, p.glow, 0, 1, 3, 1);
+      if (h === 'skull') {
+        box(c, p.light, -4, 3, 6, 1);
+        for (let i = -3; i < 3; i += 2) box(c, p.light, i, 4, 1, 2);
+      } else {
+        box(c, p.steel, -4, 4, 6, 1);
+        box(c, p.trim, -1, 3, 1, 3);
+      }
+    }
+  } else {
+    box(c, p.steel, -5, 1, 9, 4);
+    line(c, p.dark, 0, -5, 1, 5);
+  }
+  if (['wingcrown', 'bloodcrown', 'dragoncrown', 'battlement', 'mitre'].includes(h)) {
+    for (let i = -1; i <= 1; i++) {
+      const x = i * 4,
+        height = h === 'battlement' ? 4 : i === 0 ? 7 : 5;
+      poly(c, p.trim, [
+        [x - 2, -4],
+        [x - 2, -5 - height],
+        [x + 1, -5 - height],
+        [x + 2, -4],
+      ]);
+      box(c, p.light, x - 1, -4 - height, 1, height - 1);
+    }
+    diamond(c, p.glow, 0, -4, 2);
+  }
+  if (['fang', 'barbed', 'horns', 'dragoncrown', 'bloodcrown', 'wingcrown'].includes(h)) {
+    for (const sign of [-1, 1]) {
+      poly(c, p.trim, [
+        [sign * 4, -4],
+        [sign * 8, -6],
+        [sign * 10, -10],
+        [sign * 9, -3],
+        [sign * 5, -1],
+      ]);
+      line(c, p.light, sign * 7, -5, sign * 9, -8);
+    }
+  }
+  if (['open', 'crested', 'plume'].includes(h)) {
+    poly(c, p.cloth, [
+      [-2, -6],
+      [0, -10],
+      [5, -11],
+      [9, -9],
+      [12, -10],
+      [10, -6],
+      [6, -6],
+      [3, -8],
+      [1, -6],
+    ]);
+    box(c, h === 'plume' ? '#ef8d65' : p.light, 1, -9, 5, 1);
+  }
+  if (h === 'great' || h === 'slit') {
+    box(c, p.dark, -7, -1, 12, 2);
+    box(c, p.trim, -5, -2, 10, 1);
+  }
+  c.restore();
+}
+function shield(c, a, x, y, raised) {
+  const p = a.palette,
+    kind = a.shield;
+  if (kind === 'none') return;
+  c.save();
+  c.translate(x, y);
+  const wide = ['fort', 'slab', 'tower'].includes(kind),
+    rx = wide ? 6 : 5,
+    ry = wide ? 10 : 7;
+  if (kind === 'round' || kind === 'buckler') {
+    oval(c, p.dark, 0, 0, rx + 1, ry);
+    oval(c, p.trim, -1, -1, rx - 1, ry - 2);
+    oval(c, p.cloth, -1, 0, rx - 2, ry - 3);
+    oval(c, p.light, -1, 0, 2, 2);
+  } else {
+    poly(c, p.dark, [
+      [-rx, -ry + 2],
+      [0, -ry - 1],
+      [rx, -ry + 1],
+      [rx, ry - 3],
+      [0, ry + 1],
+      [-rx, ry - 3],
+    ]);
+    poly(c, p.trim, [
+      [-rx + 1, -ry + 2],
+      [0, -ry],
+      [rx - 1, -ry + 2],
+      [rx - 1, ry - 4],
+      [0, ry],
+      [-rx + 1, ry - 3],
+    ]);
+    poly(c, p.cloth, [
+      [-rx + 2, -ry + 3],
+      [0, -ry + 2],
+      [rx - 2, -ry + 3],
+      [rx - 2, ry - 4],
+      [0, ry - 2],
+      [-rx + 2, ry - 4],
+    ]);
+    if (['cross', 'tower'].includes(kind)) {
+      box(c, p.light, -1, -ry + 3, 2, ry + 3);
+      box(c, p.light, -3, -3, 6, 2);
+    } else if (kind === 'fort') {
+      for (let i = -5; i <= 5; i += 4) {
+        box(c, p.steel, i, -ry - 3, 3, 4);
+        box(c, p.light, i, -ry - 3, 2, 1);
+      }
+      box(c, p.steel, -4, -7, 8, 9);
+      box(c, p.dark, -2, -3, 4, 5);
+      diamond(c, p.trim, 0, 4, 2);
+    } else diamond(c, p.light, -1, 0, 3);
+    if (kind === 'spikes')
+      for (let i = -1; i <= 1; i++)
+        poly(c, p.light, [
+          [3, i * 4 - 1],
+          [7, i * 4 - 3],
+          [4, i * 4 + 1],
+        ]);
+  }
+  if (raised) box(c, p.glow, -rx + 1, -ry + 2, 3, 1);
+  c.restore();
+}
+function armament(c, a, x, y, angle) {
+  const p = a.palette,
+    k = a.weapon;
+  const pole = ['lance', 'dragonspear'].includes(k),
+    hammer = ['hammer', 'maul'].includes(k);
+  const length = pole
+    ? 28
+    : hammer
+      ? 16
+      : ['greatsword', 'judgeblade', 'runeblade', 'crystalblade'].includes(k)
+        ? 24
+        : 19;
+  const vx = Math.cos(angle),
+    vy = Math.sin(angle),
+    point = (t, n = 0) => [x + vx * t - vy * n, y + vy * t + vx * n];
+  const edge = (color, t1, n1, t2, n2, width = 1) =>
+    line(c, color, ...point(t1, n1), ...point(t2, n2), width);
+  edge(p.dark, -4, 0, length, 0, 2);
+  edge(p.trim, -4, 0, 3, 0);
+  if (hammer) {
+    poly(c, p.dark, [
+      point(length - 5, -5),
+      point(length + 1, -6),
+      point(length + 3, 5),
+      point(length - 4, 6),
+    ]);
+    poly(c, p.steel, [
+      point(length - 4, -4),
+      point(length, -5),
+      point(length + 2, 4),
+      point(length - 3, 5),
+    ]);
+    edge(p.light, length - 4, -4, length, -5, 2);
+    edge(p.trim, length - 3, -2, length - 2, 3);
+  } else {
+    const thick = pole
+      ? 3
+      : k === 'rapier'
+        ? 1
+        : ['cleaver', 'crystalblade', 'judgeblade', 'runeblade'].includes(k)
+          ? 4
+          : 2;
+    const base = pole ? length - 10 : 3;
+    poly(c, p.dark, [
+      point(base, -thick),
+      point(length - 4, -thick),
+      point(length + 2, 0),
+      point(length - 3, thick),
+      point(base, thick),
+    ]);
+    poly(c, p.steel, [
+      point(base, -thick + 1),
+      point(length - 3, -thick + 1),
+      point(length + 1, 0),
+      point(base, thick - 1),
+    ]);
+    edge(
+      [
+        'darkblade',
+        'bloodblade',
+        'runeblade',
+        'spiritblade',
+        'crystalblade',
+        'holyblade',
+        'curseblade',
+      ].includes(k)
+        ? p.glow
+        : p.light,
+      base,
+      0,
+      length + 1,
+      0,
+    );
+    if (!pole) {
+      edge(p.trim, 2, -4, 2, 4, 2);
+      edge(p.light, 2, -3, 2, 1);
+    }
+    if (k === 'runeblade') for (let i = 7; i < length - 2; i += 5) edge(p.glow, i, -2, i + 2, -1);
+  }
+}
+function samplePose(motion, frame, phase) {
+  const t = frame / 12,
+    A = Math.sin((Math.min(1, t / 0.27) * Math.PI) / 2),
+    hit = Math.min(1, Math.max(0, (t - 0.27) / 0.18)),
+    recovery = Math.min(1, Math.max(0, (t - 0.56) / 0.44));
+  const power = A * (1 - recovery),
+    impact = hit * (1 - recovery);
+  const pose = { dx: 0, dy: 0, angle: -2.05, crouch: 0, step: 0, hand: 0, shield: 0, stretch: 0 };
+  switch (motion) {
+    case 'walk':
+    case 'run': {
+      const step = Math.sin(t * twoPi);
+      pose.step = Math.round(step * (motion === 'run' ? 3 : 2));
+      pose.dy = -Math.abs(pose.step) % 2;
+      pose.angle += step * 0.14;
+      pose.shield = Math.round(step);
+      break;
+    }
+    case 'idle':
+      pose.dy = frame > 5 ? -1 : 0;
+      pose.angle += Math.sin(t * twoPi) * 0.06;
+      break;
+    case 'overhead':
+    case 'slam':
+    case 'leap':
+      pose.angle += 1.36 * power - 2.63 * impact;
+      pose.dx = 2 * power - 6 * impact;
+      pose.dy = motion === 'leap' ? -16 * Math.sin(Math.PI * Math.min(t / 0.55, 1)) : 0;
+      pose.crouch = 3 * impact;
+      break;
+    case 'sweep':
+    case 'combo':
+    case 'low': {
+      const swing =
+        motion === 'combo'
+          ? Math.sin(Math.min(1, t / 0.83) * Math.PI * 4)
+          : 1.1 * power - 2.3 * impact;
+      pose.angle += swing;
+      pose.dx = 2 * power - 6 * impact;
+      pose.crouch = (motion === 'low' ? 4 : 2) * power;
+      break;
+    }
+    case 'dash':
+    case 'thrust':
+      pose.angle += -1.12 * power;
+      pose.dx = 3 * power - 14 * impact;
+      pose.crouch = 3 * power;
+      pose.hand = -3 * impact;
+      break;
+    case 'kneel':
+      pose.crouch = 5 * power;
+      pose.angle = 1.5 * power - 2.05 * (1 - power);
+      pose.hand = 2 * power;
+      break;
+    case 'plant':
+      pose.angle = -2.05 + 3.57 * power;
+      pose.crouch = 2 * power;
+      pose.hand = 2 * power;
+      break;
+    case 'brace':
+      pose.crouch = 4 * power;
+      pose.shield = -5 * power;
+      pose.angle -= 0.4 * power;
+      break;
+    case 'roar':
+    case 'salute':
+      pose.angle += 0.66 * power;
+      pose.dy = -3 * power;
+      pose.hand = -power * 2;
+      pose.stretch = 3 * power;
+      break;
+    case 'point':
+    case 'reach':
+      pose.angle -= 1.08 * power;
+      pose.hand = -4 * power;
+      pose.stretch = power * 3;
+      break;
+    case 'spread':
+      pose.angle -= 0.75 * power;
+      pose.stretch = 5 * power;
+      break;
+    case 'float':
+      pose.dy = -5 * Math.sin(t * Math.PI);
+      break;
+    case 'hurt':
+      pose.dx = phase < 2 ? 5 * Math.sin(t * Math.PI) : 0;
+      pose.crouch = 3 * Math.sin(t * Math.PI);
+      break;
+    case 'revive':
+      pose.crouch = 5 * (1 - t);
+      pose.dy = -5 * Math.sin(t * Math.PI);
+      pose.angle += 0.6 * power;
+      break;
+  }
+  return pose;
+}
+class KnightSprite {
+  constructor() {
+    this.cache = new Map();
+    this.layerCache = new Map();
+  }
+  portrait(rank = 'knight', phase = 1) {
+    const spec = knightVisualSpecs[rank] || knightVisualSpecs.knight;
+    const sprite = this.get(rank, spec, 0, 'idle', 0, '', phase);
+    return pixelCanvas(48, 48, (c) => {
+      box(c, '#172b34', 0, 0, 48, 48);
+      oval(c, '#0d1e27', 24, 45, 13, 3);
+      c.drawImage(sprite, 24 - sprite.width / 2, 46 - sprite.footY);
+    });
+  }
+  get(rank, spec, dir, pose, frame, form, phase, visible = {}) {
+    const mask = PIXEL_KNIGHT_LAYERS.map((name) => (visible[name] !== false ? '1' : '0')).join('');
+    const key = [rank, dir, pose, frame, form, phase, mask].join('/');
+    if (!this.cache.has(key)) {
+      if (this.cache.size >= 384) this.cache.delete(this.cache.keys().next().value);
+      const layers = this.getLayers(rank, spec, dir, pose, frame, form, phase);
+      const silhouette = pixelCanvas(extent, PIXEL_KNIGHT_GEOMETRY.height, (c) => {
+        for (const part of knightLayerOrder(dir))
+          if (part !== 'aura' && visible[part] !== false) c.drawImage(layers[part], 0, 0);
+      });
+      this.cache.set(
+        key,
+        pixelCanvas(extent, PIXEL_KNIGHT_GEOMETRY.height, (c) => {
+          // One native-pixel contour separates the silhouette from foliage and bright VFX.
+          for (const [dx, dy] of [
+            [-1, 0],
+            [1, 0],
+            [0, -1],
+            [0, 1],
+          ])
+            c.drawImage(silhouette, dx, dy);
+          c.globalCompositeOperation = 'source-in';
+          c.fillStyle = pixelKnightSprites[rank]?.palette.outline || outline;
+          c.fillRect(0, 0, extent, PIXEL_KNIGHT_GEOMETRY.height);
+          c.globalCompositeOperation = 'source-over';
+          c.drawImage(silhouette, 0, 0);
+          if (visible.aura !== false) c.drawImage(layers.aura, 0, 0);
+        }),
+      );
+    }
+    const sprite = this.cache.get(key);
+    sprite.footY = PIXEL_KNIGHT_GEOMETRY.footY;
+    return sprite;
+  }
+  getLayers(rank, spec, dir, pose, frame, form, phase) {
+    const key = [rank, dir, pose, frame, form, phase].join('/');
+    if (!this.layerCache.has(key)) {
+      const data = pixelKnightSprites[rank];
+      const appearance = data
+        ? {
+            ...spec.appearance,
+            helmet: data.parts.headgear.type,
+            build: data.parts.armor.type,
+            cloak: data.parts.cape.type,
+            weapon: data.parts.weapon.type,
+            shield: data.parts.shield.type,
+            palette: {
+              dark: data.palette.shadow,
+              steel: data.palette.midtone,
+              light: data.palette.highlight,
+              cloth: data.palette.cloth,
+              trim: data.palette.trim,
+              glow: data.palette.glow,
+            },
+          }
+        : spec.appearance;
+      if (this.layerCache.size >= 64) this.layerCache.delete(this.layerCache.keys().next().value);
+      this.layerCache.set(
+        key,
+        Object.fromEntries(
+          PIXEL_KNIGHT_LAYERS.map((part) => [
+            part,
+            pixelCanvas(extent, PIXEL_KNIGHT_GEOMETRY.height, (c) =>
+              this.paint(c, appearance, dir, pose, frame, form, phase, part, data),
+            ),
+          ]),
+        ),
+      );
+    }
+    return this.layerCache.get(key);
+  }
+  paint(c, a, dir, motion, frame, form, phase, part, pixelSpec) {
+    const p = a.palette,
+      back = dir >= 3 && dir <= 5,
+      side = dir === 2 || dir === 6;
+    const pose = samplePose(motion, frame, phase),
+      heavy = a.build === 'heavy',
+      broad = a.build === 'broad' || heavy;
+    const width = heavy ? 10 : broad ? 8 : a.build === 'light' ? 5 : 6;
+    c.translate(PIXEL_KNIGHT_GEOMETRY.footX, PIXEL_KNIGHT_GEOMETRY.footY);
+    if (dir > 4) c.scale(-1, 1);
+    c.translate(Math.round(heavy && motion === 'hurt' ? 0 : pose.dx), Math.round(pose.dy));
+    const lean = side ? -3 : dir % 2 ? -2 : 0,
+      bob = (frame % 3) - 1;
+    const transformed = form === 'drake',
+      ghost = a.helmet === 'wraith';
+    if (part === 'cape' && transformed) {
+      poly(c, p.dark, [
+        [5, -14],
+        [12, -9],
+        [18, -10],
+        [22, -15],
+        [22, -9],
+        [19, -5],
+        [12, -4],
+        [4, -7],
+      ]);
+      line(c, p.trim, 8, -9, 16, -7, 2);
+      for (let i = 0; i < 3; i++) diamond(c, p.glow, 10 + i * 3, -10 - (i % 2), 1);
+    }
+    if (part === 'armor')
+      for (const [bx, offset] of [
+        [-4, pose.step],
+        [3, -pose.step],
+      ]) {
+        const dy = ghost ? -2 : 0;
+        box(c, p.dark, bx - 1 + offset, -10 + dy, 5, 10);
+        box(c, p.steel, bx + offset, -9 + dy, 3, 6);
+        box(c, p.dark, bx - 2 + offset, -3 + dy, 6, 3);
+        box(c, p.light, bx - 2 + offset, -3 + dy, 3, 1);
+      }
+    c.translate(0, Math.round(pose.crouch));
+    if (part === 'cape') {
+      cloak(c, a, width, bob, back);
+      const shades = pixelSpec?.palette;
+      if (shades)
+        for (const x of [-5, 0, 5]) {
+          line(c, shades.clothShadow, x, -20, x + bob, -7);
+          line(c, shades.clothLight, x - 1, -19, x - 1 + bob, -9);
+        }
+      if (back && pixelSpec?.tier >= 3) {
+        diamond(c, p.trim, 0, -16, 3);
+        diamond(c, p.light, 0, -17, 1);
+        line(c, p.trim, 0, -13, 0, -7);
+      }
+    }
+    if (part === 'armor') {
+      if (!back) {
+        poly(c, p.dark, [
+          [-width, -23],
+          [-4, -26],
+          [5, -26],
+          [width, -22],
+          [width - 1, -11],
+          [4, -7],
+          [-4, -8],
+          [-width, -11],
+        ]);
+        poly(c, p.steel, [
+          [-width + 1, -22],
+          [-4, -25],
+          [4, -25],
+          [width - 1, -22],
+          [width - 2, -12],
+          [3, -9],
+          [-3, -9],
+          [-width + 1, -12],
+        ]);
+        poly(c, p.light, [
+          [-width + 1, -23],
+          [-3, -24],
+          [2, -23],
+          [1, -20],
+          [-3, -19],
+          [-width + 2, -20],
+        ]);
+        for (let y = -17; y < -11; y += 3) {
+          line(c, p.dark, -width + 2, y, 0, y + 2);
+          line(c, p.trim, 1, y + 1, width - 2, y - 1);
+        }
+        if (a.helmet === 'skull')
+          for (let j = 0; j < 3; j++) {
+            line(c, p.light, -5, -22 + j * 3, 0, -20 + j * 3);
+            line(c, p.light, 1, -20 + j * 3, 5, -22 + j * 3);
+          }
+        box(c, p.dark, -width + 1, -11, width * 2 - 2, 2);
+        diamond(c, p.trim, -1, -10, 2);
+        // Small linked plates, rivets and a tier crest remain readable at native scale.
+        for (const sx of [-1, 1]) {
+          box(c, p.light, sx * (width - 2), -22, 1, 1);
+          box(c, p.trim, sx * (width - 2), -15, 1, 1);
+          for (let row = 0; row < 3; row++) box(c, p.dark, sx * 3, -10 + row, 1, 1);
+        }
+        if (pixelSpec?.tier >= 3) diamond(c, p.trim, 0, -22, 2);
+        if (pixelSpec?.tier === 4) {
+          box(c, p.light, 0, -23, 1, 1);
+          line(c, p.trim, -4, -18, 0, -16);
+          line(c, p.trim, 0, -16, 4, -18);
+        }
+      }
+      for (const sideDir of [-1, 1]) {
+        const x = sideDir * (width + 1 + Math.round(pose.stretch));
+        box(c, p.dark, x - 2, -19, 5, 7);
+        box(c, p.steel, x - 2, -18, 4, 4);
+        box(c, p.trim, x - 2, -14, 3, 2);
+        const r = heavy ? 6 : broad ? 5 : 3;
+        oval(c, p.dark, x, -22, r + 1, heavy ? 6 : 4);
+        oval(c, p.steel, x - 1, -23, r, heavy ? 4 : 3);
+        box(c, p.light, x - r, -24, r + 1, 1);
+        box(c, p.trim, x - r + 1, -20, r + 1, 1);
+        if (a.shield === 'scale' || transformed)
+          for (let j = 0; j < 3; j++) diamond(c, p.trim, x - 3 + j * 2, -23 + (j % 2), 1);
+        if (heavy) {
+          box(c, p.dark, x - r, -22, r * 2, 1);
+          box(c, p.light, x - r + 1, -21, r * 2 - 3, 1);
+        }
+      }
+    }
+    if (part === 'headgear') helm(c, a, lean, -30, back, side);
+    if (part === 'headgear' && transformed) {
+      for (const sign of [-1, 1])
+        poly(c, p.glow, [
+          [lean + sign * 3, -34],
+          [lean + sign * 7, -38],
+          [lean + sign * 8, -43],
+          [lean + sign * 9, -36],
+          [lean + sign * 5, -32],
+        ]);
+      if (!back)
+        poly(c, p.steel, [
+          [-7 + lean, -30],
+          [-12 + lean, -27],
+          [-9 + lean, -25],
+          [-3 + lean, -26],
+        ]);
+    }
+    const handX = -width - 1 + Math.round(pose.hand),
+      handY = -16 - Math.round(pose.stretch);
+    if (part === 'weapon') {
+      armament(c, a, handX, handY, pose.angle + (back ? -0.13 : 0));
+      box(c, p.dark, handX - 1, handY, 4, 3);
+      box(c, p.light, handX - 1, handY, 3, 1);
+    }
+    const shieldX = motion === 'brace' ? Math.max(0, width - 4) : width + 2;
+    if (part === 'shield')
+      shield(
+        c,
+        a,
+        shieldX + Math.round(pose.shield),
+        -15 + Math.round(Math.sin((frame / 12) * twoPi)),
+        motion === 'brace',
+      );
+    if (part === 'aura') {
+      if (phase >= 2 && a.helmet === 'headless') sparkle(c, lean, -25 + (frame % 2), p.glow);
+      if (form === 'blessed') {
+        for (let i = 0; i < 9; i++) {
+          const t = (i * Math.PI) / 8;
+          box(c, i % 2 ? p.trim : p.glow, Math.cos(t) * 13, -35 - Math.sin(t) * 8, 1, 1);
+        }
+      }
+    }
+  }
+}
+
+
+// Robe dyes, headpieces and implements follow each mage's school.
+const schools = [
+  ['elementalist','원소술사','#eb9669','hat','staff'], ['archmage','아크메이지','#c099e6','hat','staff'],
+  ['elementalMaster','엘리멘탈 마스터','#8ad7ba','crown','wand'], ['sage','대현자','#f5d991','mitre','wand'],
+  ['spirit','정령술사','#96d69e','pin','wand'], ['arcanist','비전술사','#a8a0e0','crown','staff'],
+  ['runeMage','룬마법사','#8ac7e0','wrap','talisman'], ['runeMaster','룬 마스터','#a1e2e5','crown','talisman'],
+  ['darkMage','흑마법사','#ae89cb','hood','staff'], ['necromancer','네크로맨서','#a1ba91','hood','staff'],
+  ['lich','리치','#93cfca','crown','staff'], ['archlich','아크리치','#c4a2e1','crown','staff'],
+  ['warlock','워록','#bb7998','hood','talisman'], ['demonContractor','악마 계약자','#ee9679','crown','talisman']
+];
+const aliases = new Map([['모험가','adventurer'], ['마법사','mage'], ['견습 마법사','mage']]);
+for (const [id, name, dye, head, weapon] of schools) {
+  aliases.set(name, id);
+  jobs[id] = { cloth: [.32,.53,.78,1].map(factor => shade(dye, factor)), hair:jobs.mage.hair,head,weapon };
+}
+for (const [id, spec] of Object.entries(knightVisualSpecs)) aliases.set(spec.name, id);
+
+const armored = new KnightSprite();
+const figures = new Map();
+function rearHead(ctx, frame) {
+  oval(ctx, 'rgba(14,23,36,.4)', 0, -1, 10, 3);
+  const y = -15 - (frame > 6 ? 1 : 0);
+  for (const [dx,dy] of [[-7,-1],[3,0],[8,3]]) {
+    poly(ctx, '#6189ad', [[dx,y],[dx-2,y+5],[dx+1,y+8],[dx+3,y+1]]);
+    box(ctx, '#c6faf3', dx,y+2,1,3);
+  }
+  poly(ctx, '#222339', [[-8,y-10],[-4,y-13],[5,y-12],[8,y-8],[7,y+2],[1,y+5],[-6,y+2]]);
+  poly(ctx, '#7a8599', [[-7,y-9],[-3,y-11],[4,y-10],[6,y-7],[6,y],[1,y+3],[-5,y+1]]);
+  box(ctx, '#363b51', -6,y-5,12,4); box(ctx, '#c5f7ec', -5,y-4,3,1); box(ctx,'#c5f7ec',2,y-4,3,1);
+  line(ctx,'#d6b379',-6,y-8,4,y-9); line(ctx,'#d6b379',0,y-7,0,y+1);
+}
+function spiritSprite(ctx, frame, grade) {
+  const x = 16, y = -26 - (frame > 6 ? 2 : 0);
+  poly(ctx,'#40695f',[[x-7,y],[x-8,y-5],[x-3,y-2],[x+3,y-2],[x+8,y-5],[x+6,y+1],[x+2,y+5],[x-2,y+5]]);
+  oval(ctx,'#91dec7',x,y,4,3); box(ctx,'#eaffd6',x-2,y-2,4,1); box(ctx,'#204846',x-2,y,1,1); box(ctx,'#204846',x+1,y,1,1);
+  if(grade >= 3) sparkle(ctx,x+7,y-6,'#ecffd8');
+}
+function drawActor(ctx, name, x, y, options={}) {
+  const id = aliases.get(name) || name || 'adventurer';
+  const scale = Math.min(5,Math.max(1,Math.round(options.scale || 1)));
+  const dir = options.facing === 'left' ? 1 : 7;
+  const frame = Math.max(0,Math.min(12,Math.round((options.frame || 0)*12)));
+  const pose = options.pose || 'idle';
+  ctx.save();
+  ctx.imageSmoothingEnabled = false; ctx.translate(Math.round(x),Math.round(y)); ctx.scale(scale,scale);
+  if(options.rearHead) {rearHead(ctx,frame); ctx.restore(); return;}
+  if(Object.hasOwn(knightVisualSpecs,id)) {
+    const motion = pixelKnightSprites[id].motions[pose]?.pose || pose;
+    const spec = knightVisualSpecs[id];
+    const img = armored.get(id,spec,dir,motion,frame,options.form || '',options.phase || 1);
+    oval(ctx,'rgba(15,27,38,.42)',0,0,13,3);
+    if(id === 'phantom') ctx.globalAlpha *= .8;
+    ctx.drawImage(img,-PIXEL_KNIGHT_GEOMETRY.footX,-PIXEL_KNIGHT_GEOMETRY.footY);
+    if(['hell','blood','death','dullahan'].includes(id) && pose!=='idle') {
+      for(let i=0;i<4;i++) sparkle(ctx,(i%2?1:-1)*(11+i),-8-((frame+i*7)%22),pixelKnightSprites[id].palette.glow);
+    }
+  } else {
+    const monster = ['wolf','boar','slime'].includes(id);
+    const kind = monster || Object.hasOwn(jobs,id) ? id : 'adventurer';
+    const step = pose === 'idle' ? 0 : Math.min(3,Math.floor(frame/4));
+    const key = [kind,dir,step].join('/');
+    if (!figures.has(key)) figures.set(key, art(38,40,c => monster ? creature(c,kind,dir,step,false) : person(c,kind,dir,step)));
+    if (id==='archlich' || id==='lich') {
+      oval(ctx,'rgba(21,21,43,.45)',0,0,14,3);
+      for(let i=0;i<14;i++){const a=i*Math.PI/7; box(ctx,i%3?'#66769d':'#ebe0bc',Math.cos(a)*14,Math.sin(a)*4-1,2,1);}
+      ctx.translate(0,-4-(frame>6?1:0));
+    }
+    if (!monster && pose!=='idle') ctx.translate(0,-Math.round(3*Math.sin(Math.PI*frame/12)));
+    ctx.drawImage(figures.get(key),-19,-37);
+    if(id==='spirit' && options.spiritGrade!==0) spiritSprite(ctx,frame,options.spiritGrade||1);
+  }
+  ctx.restore();
+}
+window.CaladorActors = Object.freeze({draw:drawActor});
+})();

@@ -1,0 +1,30 @@
+.bt-wrap{--bt-line:#3b4043;--bt-panel:#1c242a;--bt-gold:#e5ba79;color:#ece6d9;font-family:inherit}
+.bt-heading,.bt-commandhead,.bt-meterlabel{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.bt-heading{margin-bottom:20px}.bt-wrap h1,.bt-wrap h2,.bt-wrap p{margin:0}.bt-heading h1{font-size:clamp(26px,4vw,40px);letter-spacing:-.05em;line-height:1.18}
+.bt-kicker{font-size:11px;font-weight:700;letter-spacing:.17em;color:var(--bt-gold);margin-bottom:8px!important}
+.bt-grid{display:grid;grid-template-columns:minmax(0,2.8fr) minmax(210px,1fr);gap:20px}.bt-left,.bt-aside{min-width:0}
+.bt-stage{position:relative;overflow:hidden;background:#273432;border:1px solid #6d6a5a;border-radius:3px}
+.bt-stage canvas{display:block;width:100%;height:auto;image-rendering:pixelated}
+.bt-round,.bt-outcome,.bt-fxtext{position:absolute;pointer-events:none;color:#fff7dc;text-shadow:1px 2px #242521;font-weight:700}
+.bt-round,.bt-outcome{top:12px;padding:4px 8px;background:#182024d9;border:1px solid #9b896964;font-size:12px}
+.bt-round{left:12px}.bt-outcome{right:12px}.bt-fxtext{left:45%;top:56%;font-size:clamp(16px,2.5vw,28px);color:#ffdf9a;letter-spacing:-.04em}
+.bt-leave,.bt-return,.bt-action,.bt-target{font-family:inherit;cursor:pointer;border-radius:3px}
+.bt-leave{border:1px solid #595853;color:#d4c5ad;background:#1d2529;padding:9px 15px;white-space:nowrap}
+.bt-leave:disabled,.bt-action:disabled{cursor:default;opacity:.52}
+.bt-targets,.bt-commands{display:flex;gap:6px;flex-wrap:wrap}.bt-targets{margin:8px 0 20px}
+.bt-target{position:relative;overflow:hidden;min-height:36px;flex:1 1 100px;display:flex;align-items:center;justify-content:space-between;gap:12px;background:#1c252a;color:#ddd7c6;border:1px solid #3e484b;padding:8px 10px 10px}
+.bt-target[aria-pressed="true"]{border-color:#997b50}.bt-target:disabled{cursor:default}.bt-target strong,.bt-action strong{font-size:13px}.bt-target span{font-size:11px;color:#b9c0b9}
+.bt-target i{position:absolute;bottom:0;left:0;background:#ae7162;height:2px;transition:width .15s}
+.bt-commandhead{margin-bottom:8px}.bt-wrap h2{font-size:18px;letter-spacing:-.04em}.bt-sub{font-size:12px;color:#e0b68c}
+.bt-commands{display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr))}
+.bt-action,.bt-return{min-height:51px;text-align:left;padding:8px 10px;border:1px solid #485153;background:#263137;color:#eee7d4;display:flex;flex-direction:column;justify-content:center;gap:3px}
+.bt-action small{font-size:10px;color:#b4c0bb;min-height:12px}.bt-action:not(:disabled):hover,.bt-target:not(:disabled):hover{border-color:var(--bt-gold);background:#32403f}
+.bt-ultimate{border-color:#a58350;background:#44372b;color:#ffdc94}.bt-return{align-items:center;width:max-content;background:#e4bd7d;color:#2a2823;border-color:#f2d8a4}
+.bt-panel{background:var(--bt-panel);border:1px solid var(--bt-line);border-top:2px solid #82775f;border-radius:3px;padding:17px 18px;margin-bottom:12px}
+.bt-meter{margin-top:14px}.bt-meterlabel,.bt-status{font-size:12px;color:#c2c8bf}.bt-meterlabel b{font-weight:500;color:#ede6da;font-variant-numeric:tabular-nums}
+.bt-track{height:5px;background:#121b20;margin-top:4px;overflow:hidden}.bt-track i{display:block;height:100%;background:#bc7769;transition:width .13s}.bt-meter.mp .bt-track i{background:#82acbc}.bt-meter.ult .bt-track i{background:#d4ad6c}
+.bt-status{display:block;margin-top:9px;color:#dfc193}.bt-log{list-style:none;padding:0;margin:10px 0 0}.bt-log li{border-top:1px solid #383f41;padding:6px 0;color:#b6c0b9;font-size:12px;overflow-wrap:anywhere}.bt-log li:first-child{color:#f0e1c0}
+.bt-wrap .bt-help{min-height:20px;margin-top:8px;color:#c1c9c4;font-size:12px}.bt-wrap button:focus-visible{outline:2px solid #e5bd7c;outline-offset:2px}
+@media(max-width:760px){.bt-grid{grid-template-columns:1fr;gap:14px}.bt-aside{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.bt-panel{padding:12px;margin:0}.bt-targets{margin-bottom:12px}.bt-heading{margin-bottom:12px}}
+@media(max-width:430px){.bt-commands{grid-template-columns:repeat(2,minmax(0,1fr))}.bt-targets{gap:4px}.bt-round,.bt-outcome{top:5px;font-size:10px;padding:3px 6px}.bt-round{left:5px}.bt-outcome{right:5px}.bt-action{min-height:44px}.bt-panel{padding:9px}.bt-sub{max-width:60%;text-align:right}}
+@media(prefers-reduced-motion:reduce){.bt-wrap *{transition:none!important}}

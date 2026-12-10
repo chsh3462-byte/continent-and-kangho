@@ -1,0 +1,125 @@
+'use strict';
+(() => {
+  const C=CaladorCampaign, A=CaladorAdvancement;
+  const $=id=>document.getElementById(id);
+  let run, persisted=true;
+  try{run=C.load();}catch{run=C.create();persisted=false;}
+  const p=run.player, pr=run.progress, modal=$('panel'), body=$('panelBody');
+  let field, atlas, battle, book, section='', noticeTimer;
+  if(new URL(location.href).hostname==='calador.local')document.body.classList.add('desktop');
+  function notify(message){
+    $('notice').textContent=message;
+    clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('notice').textContent='',3100);
+  }
+  function commit(){
+    if(!persisted) return;
+    try{C.save(run);}catch{persisted=false;}
+    $('saveStatus').textContent=persisted?'이 기기에 자동 저장':'저장 공간을 사용할 수 없음';
+  }
+  function node(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
+  function button(label,fn,enabled=true){
+    const b=node('button','modal-action',label);b.type='button';b.disabled=!enabled;b.addEventListener('click',fn);return b;
+  }
+  function block(title,description){
+    const box=node('section','panel-section');box.append(node('h3','',title));
+    if(description)box.append(node('p','',description));body.append(box);return box;
+  }
+  function row(box,title,description,action){
+    const line=node('div','modal-row'),copy=node('div');
+    copy.append(node('strong','',title));if(description)copy.append(node('p','',description));
+    line.append(copy);if(action)line.append(action);box.append(line);
+  }
+  function redraw(){
+    run.sync();
+    $('siteName').textContent=A.SITES[p.site].name;
+    $('district').textContent='서부 대륙  /  '+(p.site==='academy'?'학원 지구':p.site==='barracks'?'사관 지구':'전직 거점');
+    $('jobName').textContent=C.nameOf(p.jobId);$('lv').textContent='Lv. '+p.level;
+    $('statLv').textContent=p.statLevel;$('gold').textContent=p.gold.toLocaleString()+' G';
+    const max=C.cost(p.level),bound=p.levelLocked||p.level>=150;
+    $('xpText').textContent=bound?'레벨 고정':p.xp+' / '+max;
+    $('xpBar').style.width=(bound?100:Math.min(100,p.xp/max*100))+'%';
+    $('enemyName').textContent=C.encounters[p.site][0];$('enemyDesc').textContent=C.encounters[p.site][2];
+    $('missionText').textContent=p.site==='academy'&&p.jobId==='adventurer'&&pr.s.academyStarted?
+      '연습 마력탄 '+Math.min(3,pr.s.academyHits)+'/3회 적중 · Lv.4에 입문 의뢰를 보고하세요.':C.quests[p.site];
+    $('saveStatus').textContent=persisted?'이 기기에 자동 저장':'저장 공간을 사용할 수 없음';
+    field?.setJob(p.jobId,p.spiritGrade);
+  }
+  function mark(key){for(const b of document.querySelectorAll('.mainnav button')){if(b.dataset.go===key)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}}
+  function close(){if(modal.open)modal.close();}
+  modal.addEventListener('close',()=>{book?.destroy?.();book=null;atlas?.destroy();atlas=null;section='';mark('field');});
+  modal.addEventListener('click',e=>{if(e.target===modal){const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();}});
+  function visit(id){
+    if(battle||!A.SITES[id])return;
+    C.travel(run,id);field?.setSite(id);field?.setMap(false);close();commit();redraw();
+  }
+  function renderJobs(localOnly){
+    const s=pr.s;
+    if(!localOnly){
+      block('현재 직업 · '+C.nameOf(s.rank),s.history.map(C.nameOf).join(' → ')+(pr.hidden?' · 레벨 고정':''));
+    }
+    const local=block(A.SITES[p.site].name+' 의뢰',C.quests[p.site]);
+    const list=C.actions(run);
+    for(const q of list)row(local,q.label,null,button('진행',()=>{
+      if(C.perform(run,q.id)){commit();redraw();openPanel(section);}
+    },q.ready));
+    if(!list.length)local.append(node('p','','현재 이 거점에서 진행할 추가 의뢰가 없습니다.'));
+    const next=block('전직 경로');
+    const routes=pr.routes().filter(([id])=>!localOnly||pr.siteFor(id)===p.site);
+    if(!routes.length) next.append(node('p','',pr.hidden?'히든 전직을 이뤘습니다. 스탯 레벨은 계속 성장합니다.':'이 거점에 전직 경로가 없습니다.'));
+    for(const [id,r] of routes){
+      const site=pr.siteFor(id),here=site===p.site,allowed=pr.canAdvance(id,p.site);
+      const location=A.SITES[site].name;
+      row(next,C.nameOf(id)+' · '+(r.level?'Lv.'+r.level:'히든'),location+' · '+pr.condition(id),
+        here?button('전직',()=>{if(C.promote(run,id)){commit();redraw();openPanel(section);notify(C.nameOf(id)+'로 전직했습니다.');}},allowed):
+        button('거점 이동',()=>{visit(site);openPanel('site');}));
+    }
+    if(!localOnly){
+      const journal=block('최근 기록');
+      [...p.journal].reverse().slice(0,7).forEach(msg=>journal.append(node('p','',msg)));
+      if(!p.journal.length)journal.append(node('p','','의뢰와 전투를 완료하면 이곳에 기록됩니다.'));
+    }
+  }
+  function openPanel(key){
+    if(battle){notify('전투가 끝나면 거점 메뉴를 열 수 있습니다.');return;}
+    if(key==='field'){close();return;}
+    section=key;book?.destroy?.();book=null;body.replaceChildren();
+    $('panelTitle').textContent=({site:'거점 의뢰',jobs:'전직 수첩',book:'마도서',map:'대륙 지도'})[key];
+    mark(key);
+    if(key==='book')book=CaladorSpellbook.mount(body,p,()=>{commit();redraw();},{canStudy:p.site==='academy'});
+    else if(key==='map'){
+      const preview=node('canvas','atlas-preview');body.append(preview);
+      atlas?.destroy();atlas=CaladorField.mount(preview,{site:p.site,job:p.jobId,onTravel:visit});atlas.setMap(true);
+      const grid=node('div','site-list');body.append(grid);
+      for(const [id,site] of Object.entries(A.SITES)){
+        const b=button(site.name,()=>visit(id));b.append(node('small','',id===p.site?'현재 위치':p.visited.includes(id)?'방문한 거점':'이동'));grid.append(b);
+      }
+    }else renderJobs(key==='site');
+    if(!modal.open)modal.showModal();
+  }
+  function finish(result,enc){
+    const previous=p.jobId;
+    const active=battle;battle=null;active?.destroy?.();CaladorSpells.endBattle(p);
+    const reward=C.resolve(run,result,enc);
+    $('worldPane').hidden=false;$('battlePane').hidden=true;$('battlePane').replaceChildren();
+    commit();redraw();$('fight').focus();
+    const message=result.outcome==='victory'?'승리 · 경험치 +'+reward.xp+' · '+reward.gold+' G':result.outcome==='retreat'?'거점으로 후퇴했습니다.':'거점에서 다시 눈을 떴습니다.';
+    notify(message+(p.jobId!==previous?' · '+C.nameOf(p.jobId)+' 전직':''));
+  }
+  function fight(){
+    if(battle)return;
+    close();field?.setMap(false);
+    const enc=C.encounter(run);
+    $('worldPane').hidden=true;$('battlePane').hidden=false;
+    try{
+      battle=CaladorBattleView.mount($('battlePane'),{player:p,encounter:enc,onFinish:res=>finish(res,enc)});
+    }catch(error){CaladorSpells.endBattle(p);$('worldPane').hidden=false;$('battlePane').hidden=true;throw error;}
+    window.scrollTo(0,0);
+  }
+  field=CaladorField.mount($('fieldCanvas'),{site:p.site,job:p.jobId,onTravel:visit,onInteract:()=>openPanel('site')});
+  document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>openPanel(b.dataset.go)));
+  $('openAtlas').addEventListener('click',()=>{openPanel('map');});
+  modal.addEventListener('close',()=>field?.setMap(false));
+  $('siteQuests').addEventListener('click',()=>openPanel('site'));
+  $('closePanel').addEventListener('click',close);$('fight').addEventListener('click',fight);
+  redraw();
+})();
