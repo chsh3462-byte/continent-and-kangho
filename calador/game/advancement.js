@@ -156,6 +156,23 @@ const MAGE_SITES = {
   demonContractor: 'abyss',
   archlich: 'throne',
 };
+// Each named field trial remains earned across saves and subsequent hub visits.
+const WORLD_TRIALS = {
+  knight: ['knightExam','1-2 · 수석 교관 가렌'], mage:['mageExam','1-3 · 시험관 그리모어'],
+  paladin:['paladinExam','2-1 · 수호기사 발렌'], templar:['holyExam','2-4 · 심연의 공작 아자젤'],
+  inquisitor:['holyExam','2-4 · 심연의 공작 아자젤'], warlord:['warlordExam','3-1 · 용병대장 크라토스'],
+  dragon:['dragonChoice','3-3 · 이그니라크 토벌 또는 계약'], dragonLord:['dragonLordTrial','3-5 · 화염용왕 바하무트'],
+  bastion:['bastionTrial','3-4 · 콜로서스에게 무방어 5타 생존'], black:['darkOath','6-1 · 대사제 말파스'],
+  hell:['vampireOath','6-2 · 뱀파이어 로드 카밀라'], spirit:['spiritCommunion','4-1 · 실바누스'],
+  arcanist:['arcaneTrial','5-1 · 아케인 가디언'],
+  darkMage:['darkOath','6-1 · 대사제 말파스'], archmage:['archmageTrial','4-3 · 템페스타와 베히모스'],
+  elementalMaster:['archmageTrial','4-3 · 템페스타와 베히모스'], runeMage:['runeTablet','5-2 · 에르메스'],
+  sage:['truthTrial','5-3 · 메티스'], runeMaster:['runeMasterTrial','5-3 · 메티스'],
+  necromancer:['necroRitual','6-3 · 대사령술사 네크로스'], demonContractor:['abyssTrial','6-4 · 아스모데우스'],
+  lich:['phylactery','7-2 · 카르투스'], archlich:['archlichAwakening','일반 리치 영혼 100개를 모은 뒤 7-3 발라크 격파'],
+  death:['valakAcceptedTrial','7-3 · 발라크 제안을 수락하고 시련 승리'],
+  dullahan:['valakRefusedTrial','7-3 · 발라크 제안 거부 후 방어력 20% 이하로 생존'],
+};
 const rows = [
   ['apprentice', '견습 마법사', [], 1, '#b7c5e2', '마력탄', '마력 파동'],
   ['mage', '마법사', ['apprentice'], 4, '#99bafa', '화염구', '얼음 화살'],
@@ -207,7 +224,7 @@ class JobConditionChecker {
       else if (state.level < 150) state.pure = false;
     }
     if (state.rank === 'shadow' && type === 'lich') state.liches++;
-    if (state.rank === 'warlord' && type === 'dragon' && !state.dragon) state.dragon = '용인화';
+
   }
   static bossHit(state, survived, guarded) {
     if (state.rank === 'juggernaut') state.survived = survived && !guarded ? state.survived + 1 : 0;
@@ -246,7 +263,7 @@ const RANKS = {
     '저거너트',
     'warlord',
     80,
-    'Lv.30~80 구간 누적 피격 피해 10,000 초과',
+    '전쟁군주 누적 피격 피해 10,000 초과',
     (s) => s.damage > 10000,
   ),
   bastion: rank(
@@ -276,8 +293,9 @@ const RANKS = {
     '섀도우 나이트',
     'black',
     80,
-    '마기 흡수 3회 달성 후 레벨업',
-    (s) => s.absorbLevel > 0 && s.level > s.absorbLevel,
+    '마기 흡수 3회 달성 후 레벨업 · Lv.150에서 3회째 흡수한 경우 다음 필드 전투에서 승리',
+    (s) => s.absorbLevel > 0 && (s.level > s.absorbLevel ||
+      (s.absorbLevel === 150 && s.cappedAbsorbVictory)),
   ),
   phantom: rank(
     '팬텀 나이트',
@@ -321,6 +339,7 @@ const initialState = () => ({
   drains: 0,
   absorbs: 0,
   absorbLevel: 0,
+  cappedAbsorbVictory: false,
   liches: 0,
   offer: '',
   trial: false,
@@ -372,12 +391,6 @@ class KnightTrial {
   get maxTrainingLevel() {
     const s = this.s;
     if (this.hidden) return s.level;
-    if (
-      (s.rank === 'juggernaut' && s.survived < 5) ||
-      (s.rank === 'hell' && s.drains < 5) ||
-      (s.rank === 'shadow' && s.liches < 50)
-    )
-      return 149;
     // Leave room to perform the level-up that completes Shadow Knight's requirement.
     if (s.rank === 'black' && s.absorbs < 3) return 149;
     return 150;
@@ -414,7 +427,7 @@ class KnightTrial {
     this.autoAdvance();
   }
   onDamage(amount) {
-    if (this.s.rank === 'warlord' && this.s.level <= 80) this.s.damage += amount;
+    if (this.s.rank === 'warlord') this.s.damage += amount;
   }
   onDrain() {
     if (this.s.rank === 'hell') {
@@ -451,7 +464,7 @@ const mageConditions = {
   lich: (s) => s.phylactery,
   warlock: (s) => s.warlockPact,
   demonContractor: (s) => s.cursedKills >= ADVANCEMENT_BALANCE.cursedKills && s.abyssTrialDone,
-  archlich: (s) => (s.lichSouls >= ADVANCEMENT_BALANCE.lichSouls || s.holyGuardian) && s.awakened,
+  archlich: (s) => (s.lichSouls >= ADVANCEMENT_BALANCE.lichSouls && s.worldTrials.includes('archlichAwakening')) && s.awakened,
 };
 const MAGE_CONDITIONS = {
   mage: '학원 입문 의뢰 수락 → 연습 마력탄 3회 적중 → 학원에 보고',
@@ -468,7 +481,7 @@ const MAGE_CONDITIONS = {
   lich: '네크로맨서 만렙 → 생명의 성물 파괴 → 필락테리 제작',
   warlock: '심연 계약 의식에서 최대 체력·마력의 20% 봉헌',
   demonContractor: '워록의 저주 대상 처치 100회 + 심연의 군주 시련 및 만렙',
-  archlich: '4차 리치로 일반 리치 영혼 100개 또는 성국 수호자 처치 + 왕좌 각성 의식',
+  archlich: '4차 리치로 일반 리치 영혼 100개를 모은 후 발라크 격파 + 왕좌 각성 의식',
 };
 class CharacterProgression extends KnightTrial {
   constructor(job, saved, level = 1) {
@@ -504,6 +517,7 @@ class CharacterProgression extends KnightTrial {
       dragonKills: 0,
       vampireKills: 0,
       archlichKills: 0,
+      worldTrials: [],
       advancementVersion: 1,
       academyStarted: false,
       academyHits: 0,
@@ -562,6 +576,7 @@ class CharacterProgression extends KnightTrial {
       }
       for (const key of ['location', 'dragon', 'offer', 'sageLegacy'])
         if (typeof saved[key] === 'string') this.s[key] = saved[key].slice(0, 40);
+      this.s.worldTrials = [...new Set(Array.isArray(saved.worldTrials) ? saved.worldTrials.filter(id => typeof id === 'string').slice(0,100) : [])];
       this.s.history = Array.isArray(saved.history)
         ? saved.history
             .filter((id) => id === 'adventurer' || RANKS[id] || mageJobsData[id])
@@ -618,10 +633,10 @@ class CharacterProgression extends KnightTrial {
     return mageJobsData[id] ? MAGE_SITES[id] : KNIGHT_SITES[id];
   }
   condition(id) {
-    return MAGE_CONDITIONS[id] || RANKS[id]?.condition || '';
+    return [MAGE_CONDITIONS[id] || RANKS[id]?.condition, WORLD_TRIALS[id]?.[1]].filter(Boolean).join(' · ');
   }
   canAdvance(id, site) {
-    if (site !== this.siteFor(id)) return false;
+    if (site !== this.siteFor(id) || (WORLD_TRIALS[id] && !this.s.worldTrials.includes(WORLD_TRIALS[id][0]))) return false;
     const s = this.s;
     if (this.job === 'adventurer')
       return s.level >= 4 && (id === 'knight' ? s.basic : id === 'mage' && s.academyDone);
@@ -670,41 +685,33 @@ class CharacterProgression extends KnightTrial {
     s.kills++;
     if (type === 'boss') s.bosses++;
     if (type === 'dragon') s.dragonKills++;
-    if (type === 'vampire') s.vampireKills++;
+    if (details.triggers?.includes('vampireOath')) s.vampireKills++;
     if (type === 'archlich') s.archlichKills++;
     if (this.job === 'adventurer' || s.rank === 'cadet') {
       if (s.barracksStarted && ++s.barracksKills >= 3) s.basic = true;
       return;
     }
     if (this.job === 'mage') {
-      if (['demon', 'lich'].includes(type) && s.rank === 'mage') s.bookPages++;
-      if (['mage', 'spirit'].includes(s.rank)) s.spiritCores++;
       if (s.rank === 'spirit') s.spiritBond++;
       if (s.rank === 'arcanist' && details.element === 'arcane') s.arcaneKills++;
-      if (
-        ['darkMage', 'necromancer'].includes(s.rank) &&
-        ['graveyard', 'abyss'].includes(details.zone) &&
-        ['lich', 'demon'].includes(type)
-      )
-        s.soulFragments++;
       if (s.rank === 'warlock' && details.cursed) s.cursedKills++;
-      if (s.rank === 'lich' && type === 'lich') s.lichSouls++;
+      if (s.rank === 'lich' && details.rank === 'normal' && details.raceTags?.includes('LICH')) s.lichSouls++;
       if (s.rank === 'lich' && type === 'holyGuardian') s.holyGuardian = true;
-      if (s.rank === 'elementalist' && s.archmageTrialStarted && type === 'elementGuardian')
+      if (s.rank === 'elementalist' && s.archmageTrialStarted && details.triggers?.includes('archmageTrial'))
         s.archmageTrialKills++;
       if (
         ['archmage', 'elementalMaster'].includes(s.rank) &&
         s.truthStarted &&
-        type === 'elementGuardian'
+        details.triggers?.includes('truthTrial')
       )
         s.truthKills++;
-      if (s.rank === 'warlock' && s.abyssTrialStarted && type === 'abyssLord') s.abyssTrialKills++;
-      if (s.rank === 'spirit' && s.spiritTrialStarted && type === 'spiritGuardian')
+      if (s.rank === 'warlock' && s.abyssTrialStarted && details.triggers?.includes('abyssTrial')) s.abyssTrialKills++;
+      if (s.rank === 'spirit' && s.spiritTrialStarted && details.triggers?.some(id => ['spiritKingTrial','archmageTrial','elementTrial','spiritCommunion'].includes(id)))
         s.spiritTrialKills++;
     } else {
       JobConditionChecker.kills(s, type);
       if (s.rank === 'paladin' && type === 'demon' && ++s.holyKills >= 10) s.holyQuest = true;
-      if (s.offer === '수락' && type === 'boss') s.trial = true;
+
     }
   }
   questOptions() {
@@ -798,7 +805,7 @@ class CharacterProgression extends KnightTrial {
         'awaken',
         '아크리치 각성 의식',
         'throne',
-        s.level >= 150 && (s.lichSouls >= ADVANCEMENT_BALANCE.lichSouls || s.holyGuardian),
+        s.level >= 150 && (s.lichSouls >= ADVANCEMENT_BALANCE.lichSouls && s.worldTrials.includes('archlichAwakening')),
       );
     if (s.rank === 'spirit') {
       for (const [id, spirit] of Object.entries(SPIRITS))
@@ -809,7 +816,7 @@ class CharacterProgression extends KnightTrial {
               ? spirit.name + ' 정령 선택'
               : spirit.name + ' 추가 계약 · 정령핵 ' + spirit.cores + '개',
             'forest',
-            s.contracts.includes(id) || s.spiritCores >= spirit.cores,
+            s.contracts.includes(id) || (s.spiritCores >= spirit.cores && (!['light','dark'].includes(id) || s.worldTrials.includes('spiritKingTrial'))),
           );
       if (s.spiritRank < 4 && s.level >= [0,60,100,130][s.spiritRank]) {
         add(
@@ -824,7 +831,7 @@ class CharacterProgression extends KnightTrial {
             'spiritTrialFinish',
             '정령 수호자 토벌 보고 · 등급 진화',
             'forest',
-            s.spiritTrialKills > 0,
+            s.spiritTrialKills > 0 && (s.spiritRank < 3 || s.worldTrials.includes('spiritKingTrial')),
           );
       }
     }
@@ -897,24 +904,8 @@ class CharacterProgression extends KnightTrial {
     if (this.job !== 'knight') return false;
     const places = { 성국: 'holy', '무한 전쟁터': 'battlefield', '이교도 은신처': 'hideout' };
     if (s.rank === 'knight' && places[id] === site) s.location = id;
-    else if (
-      s.rank === 'warlord' &&
-      id === '용의 축복' &&
-      site === 'battlefield' &&
-      s.level >= 30 &&
-      !s.dragon
-    )
-      s.dragon = id;
     else if (s.rank === 'black' && id === '충성 맹세' && site === 'hideout' && s.vampireKills > 0)
       s.oath = true;
-    else if (
-      !this.hidden &&
-      s.rank !== 'cadet' &&
-      ['수락', '거부'].includes(id) &&
-      site === 'throne' &&
-      !s.offer
-    )
-      s.offer = id;
     else return false;
     return true;
   }

@@ -123,6 +123,68 @@
     if (/인접|소수/.test(target)) return 'adjacent';
     return 'single';
   }
+  // Each sequence advertises its next entry before the player chooses a counter.
+  // A missing pattern uses the original encounter AI for v0.2 campaign compatibility.
+  const move=(name,power,options={})=>({name,power,...options});
+  const strikeAI=move('전열 공격',1), surgeAI=move('집중 강타',1.6), magicAI=move('마력 발사',1.18,{magic:true});
+  const shieldAI=move('방패 태세',0,{ward:.15,def:.3});
+  const attackChain=move('연속 베기',.64,{hits:2});
+  const hexAI=move('저주 각인',.72,{dot:.31,curse:1,magic:true});
+  const healAI=move('회복의 기원',0,{mend:.16,magic:true});
+  const moveSet={
+    strike:[strikeAI,strikeAI,surgeAI],barrage:[attackChain,strikeAI,move('집중 연사',.62,{hits:3})],
+    guard:[shieldAI,strikeAI,surgeAI],hex:[hexAI,magicAI,move('저주의 파동',1.4,{magic:true})],
+    mend:[magicAI,healAI,magicAI],cast:[magicAI,move('영창 강화',0,{buff:.32}),move('영창 해방',1.65,{magic:true})],
+    bleed:[move('송곳니 · 출혈',.85,{dot:.3}),strikeAI,move('두 발톱',.83,{hits:2})],
+    counterStance:[move('교관의 방어 태세',0,{counter:.65,def:.4}),strikeAI,move('교관의 반격술',1.5)],
+    rotatingShield:[move('화염 문양 · 화염 저항',.8,{element:'FIRE',wardElement:'FIRE'}),move('빙결 문양 · 빙결 저항',.8,{element:'ICE',wardElement:'ICE'}),move('뇌전 문양 · 번개 저항',1.2,{element:'LIGHTNING',wardElement:'LIGHTNING'})],
+    venomWeb:[move('여왕의 맹독',.7,{dot:.65}),move('거미줄 조이기',.7,{root:1}),strikeAI],
+    earthArmor:[move('암석 갑옷',.65,{ward:.12,def:.6}),move('지반 분쇄',1.85,{element:'EARTH'})],
+    darkBash:[move('성당 방패',0,{ward:.15}),move('흑광 강타',1.55,{element:'CURSE'})],
+    reverseHeal:[move('치유 역전의 저주',.65,{reverse:2,curse:1}),hexAI,strikeAI],
+    fireDarkCleave:[move('지옥불 휩쓸기',1.5,{element:'FIRE',dot:.4}),move('심연 가르기',1.45,{element:'CURSE'})],
+    demonJudgment:[hexAI,move('공작의 심판',1.7,{strip:1}),move('검은 장벽',0,{ward:.16})],
+    tripleFlame:[move('세 머리의 불길',.55,{hits:3,element:'FIRE'}),surgeAI],
+    tripleDark:[move('마군단 삼연격',.55,{hits:3,element:'CURSE'}),hexAI],
+    warCry:[move('전열의 함성',0,{partyBuff:.3}),move('진형 돌파',1.8)],
+    rapidStrike:[move('연속 난격',.48,{hits:4}),move('학살자의 연타',.48,{hits:5})],
+    dragonPact:[move('용의 숨결',1.3,{element:'FIRE',dot:.24}),move('고룡의 꼬리',1.5),move('화염 포효',1.8,{element:'FIRE'})],
+    colossusFive:[1.45,1.55,1.65,1.75,1.9].map((p,i)=>move('공성 강타 '+(i+1)+' / 5',p,{colossus:true})),
+    dragonKing:[move('용왕의 비늘',.8,{ward:.18,def:.35}),move('태초의 브레스',1.8,{element:'FIRE',dot:.65})],
+    spiritBloom:[move('세계수의 재생',0,{mend:.12,ward:.08}),move('뿌리의 속박',1.1,{root:1}),magicAI],
+    flameGuardian:[move('이프리트의 불꽃',1.2,{element:'FIRE',dot:.38}),move('화염의 축복',0,{partyBuff:.22})],
+    frostGuardian:[move('서리 파동',1.25,{element:'ICE',slow:.3}),move('빙하 갑주',0,{ward:.18})],
+    tempestGuardian:[move('폭풍의 삼연격',.55,{element:'WIND',hits:3}),move('돌풍의 날개',0,{haste:.35})],
+    earthGuardian:[move('대지의 수호',0,{partyWard:.12}),move('대륙 압살',1.65,{element:'EARTH'})],
+    lightKing:[move('성광의 비',1.1,{element:'LIGHT',mend:.08}),move('천상의 가호',0,{partyWard:.13})],
+    darkKing:[move('심연의 손아귀',1.1,{element:'CURSE',drain:.3}),hexAI],
+    twilightKing:[move('황혼의 결계',.8,{ward:.16}),move('황혼의 파동',1.5,{strip:1})],
+    arcaneReflect:[move('마법 반사장',0,{magicReflect:.55}),move('마력 역류',1.15,{manaBurn:.12,magic:true})],
+    runeTriad:[move('파괴 룬',1.15,{dot:.2}),move('빙결 룬',1.15,{slow:.3}),move('수호 룬 · 삼중 공명',1.65,{ward:.15})],
+    akashicTrial:[move('기록 열람',0,{buff:.35,ward:.08}),move('별의 심판',1.7,{magic:true}),move('원소 기록',1.2,{element:'LIGHTNING'})],
+    stellarSeal:[move('성좌 봉인',.9,{silence:1}),move('별빛 탄막',.5,{hits:3,magic:true})],
+    darkOath:[hexAI,move('금기 서약',1.3,{drain:.22})],
+    vampiricOath:[move('흡혈의 창',1.3,{drain:.4}),move('핏빛 결계',0,{ward:.16}),move('달의 송곳니',.7,{hits:2,drain:.25})],
+    undeadLegion:[move('언데드 군단 소환',0,{summon:true}),move('망자의 진군',.62,{hits:2}),hexAI],
+    abyssTrial:[hexAI,move('악마의 대가',1.75,{manaBurn:.1}),move('심연의 장막',0,{ward:.18})],
+    undeadMarch:[move('불사의 전열',0,{partyBuff:.25,partyWard:.07}),move('망령의 돌격',1.65)],
+    phylactery:[move('성물함의 냉기',1.2,{element:'ICE'}),move('영혼 흡수',1.1,{drain:.35})],
+    archlichGauge:[move('불멸의 왕권',1.05,{element:'CURSE'}),move('왕좌의 영혼 압살',1.65,{breakArmor:.82}),hexAI],
+    holySeal:[move('성역의 봉인',1.2,{silence:1}),move('수호자의 기도',0,{mend:.15,ward:.12})],
+    timeWarp:[move('시공 지연',1.1,{slow:.35}),move('시간 가속',0,{haste:.45}),move('시공 연격',.58,{hits:3})],
+    primalElements:['FIRE','ICE','LIGHTNING','EARTH','WIND'].map((element,i)=>move(['원초의 불꽃','절대영도','성좌 낙뢰','창세 지진','폭풍 장막'][i],1.4,{element,wardElement:element})),
+    infernalCurse:[move('패왕의 종말 저주',1.1,{dot:.55,reverse:2}),move('지옥 연격',.6,{hits:3}),move('마신의 장막',0,{ward:.18})],
+    chaosPhases:[move('창세의 빛',1.25,{element:'LIGHT'}),move('종말의 파동',1.65,{element:'CURSE'})]
+  };
+  const weakAgainst={FIRE:'ICE',ICE:'FIRE',LIGHTNING:'EARTH',EARTH:'WIND',WIND:'LIGHTNING',DARK:'LIGHT',LIGHT:'CURSE'};
+  function family(unit) {
+    if(unit.kind && unit.kind!=='monster') return unit.kind;
+    const t=unit.raceTags || [];
+    return ({dragonPact:'dragon',vampiricOath:'vampire',holySeal:'holyGuardian',abyssTrial:'abyssLord',
+      flameGuardian:'elementGuardian',frostGuardian:'elementGuardian',spiritBloom:'spiritGuardian'})[unit.patternId] ||
+      (t.includes('LICH')?'lich':t.includes('DEMON')?'demon':t.includes('UNDEAD')?'undead':t.includes('DRAGON')?'dragon':t.includes('CONSTRUCT')?'golem':t.includes('BEAST')?'beast':'monster');
+  }
+
   function create(options={}) {
     const profile=options.player || {}, enc=options.encounter || {}, rng=options.rng || Math.random;
     const jobId=jobs[profile.jobId] ? profile.jobId : 'adventurer';
@@ -140,18 +202,28 @@
     hero.ultCost=jobId==='spirit' ? [180,200,225,250,250][hero.spiritGrade-1] : spec.cost;
     if(jobId==='archlich') hero.shield=round(hero.maxHp*.45);
     const templates=enc.enemies?.length ? enc.enemies : [{name:'훈련용 허수아비',kind:'training',maxHp:Math.max(60,baseAtk*2.2),atk:baseAtk*.65,spd:10}];
-    const enemies=templates.map((e,i)=>actor({...e,index:i,row:e.row ?? (i<2 ? 0 : 1),kind:e.kind || 'monster'},'enemy-'+i));
+    const enemies=templates.slice(0,5).map((e,i)=>{
+      const rank=e.rank || e.role || (e.isBoss?'boss':'normal');
+      const u=actor({...e,index:i,monsterId:e.monsterId || e.id || 'local-'+i,sourceId:e.id,
+        rank,isBoss:rank==='boss' || !!e.isBoss,kind:family(e),row:e.row===1 || e.row==='back' || e.row==null && i>1?1:0},'enemy-'+i);
+      if(u.patternId==='archlichGauge') u.shield=round(u.maxHp*.4);
+      if(u.patternId==='phylactery') u.relic=2;
+      if(u.patternId==='chaosPhases') u.phase=1;
+      return u;
+    });
     const aliases=new Map(templates.map((e,i)=>[e.id,enemies[i].id]));
     if(jobId==='dragonLord') enemies.forEach(e=>{e.def=round(e.def*.85);});
     const state={hero,enemies,round:0,phase:'BATTLE_INIT',log:[],activeId:null,outcome:null,queue:[],last:null};
-    const stats={kills:[],hits:[],damageTaken:0,drains:0,absorbs:0,bossHits:0,defenses:0,lowestDefensePercent:100,tempStatLevel:hero.temp};
+    const stats={kills:[],hits:[],damageTaken:0,drains:0,absorbs:0,bossHits:0,bossHitsById:{},colossusHits:0,defenses:0,
+      lowestDefensePercent:100,tempStatLevel:hero.temp,dragonChoice:'',valakOffer:''};
     const grimoire=global.CaladorSpells;
     if(grimoire)grimoire.startBattle(profile);
     const spellList=spec.magic && grimoire ? (grimoire.usable ? grimoire.usable(profile) :
       (profile.equippedSpells || []).map(id=>grimoire.get(id)).filter(Boolean)) : [];
     const lockedSpells=Object.freeze(spellList.slice(0,5).map(s=>Object.freeze({...s})));
     const animate=options.animate || (async()=>{}), notify=()=>options.update?.(state);
-    let disposed=false, busy=false, lastElement='', elementCount=0, chainHistory=[], lastSpell=null;
+    let disposed=false, busy=false, lastElement='', elementCount=0, chainHistory=[], lastSpell=null,actionSerial=0;
+    let attribution={element:'',damageSource:'physical'};
     const shotContext=(target,extra={})=>({target,unit:target,caster:hero,hero,targets:aliveEnemies(),profile,
       turn:state.round,previousElement:lastElement,rng,value,attackValue,defense,isCursed,hasDebuff,speed,
       heal,mana,shield,charge,mark,removeMarks,addStatus,hurt,dampen,addRune,log,state,summonAction,...extra});
@@ -161,7 +233,7 @@
       const factor=jobId==='dullahan' ? [1,1.5,2][hero.phase-1] : 1;
       hero.ult=Math.min(hero.ultCost,hero.ult+round(n*factor));
     }
-    function aliveEnemies() { return enemies.filter(e=>e.hp>0); }
+    function aliveEnemies() { return enemies.filter(e=>e.hp>0 && !e.withdrawn); }
     function targetById(id) { return enemies.find(e=>e.id===id || e.id===aliases.get(id)); }
     function attackValue(unit) {
       let n=unit.atk;
@@ -192,7 +264,12 @@
     }
     function deathChecks(action) {
       for(const e of enemies) if(e.hp===0 && !e.defeated) {
-        e.defeated=true;stats.kills.push({id:templates[e.index].id,kind:e.kind,element:action?.category || '',cursed:isCursed(e)});
+        e.defeated=true;
+        if(!e.conjured) stats.kills.push({id:e.sourceId,monsterId:e.monsterId,name:e.name,kind:e.kind,rank:e.rank,
+          raceTags:[...(e.raceTags||[])],element:e.lastHit?.element || action?.category || '',
+          damageSource:e.lastHit?.damageSource || 'physical',cursed:isCursed(e),zoneId:enc.zoneId,isBoss:e.isBoss,
+          exp:e.exp,statExp:e.statExp,triggerIds:e.triggerIds});
+        if(e.patternId==='dragonPact' && jobId==='warlord' && !profile.dragonChoice) stats.dragonChoice='slay';
         log(e.name+' 격파');charge(30);gainSoul(4);
         if(jobId==='highInquisitor') hero.power=Math.min(100,hero.power+35);
       }
@@ -210,14 +287,29 @@
     function hurt(target,n,source,pierce=false,mods={}) {
       if(value(target,'invincible') && !mods.ignoreInvincible) return 0;
       const damage=Math.max(1,round(n*clamp(1-value(target,'damageReduction'),.05,2)*(1+value(target,'vulnerability'))));
-      const absorbed=pierce?0:Math.min(target.shield,damage);
+      const absorbed=pierce && target.patternId!=='archlichGauge'?0:Math.min(target.shield,damage);
       if(absorbed) {target.shield-=absorbed;if(target===hero && jobId==='templar') charge(15);}
       const recipient=target===hero && hero.phase===3 && hero.head ? hero.head : target;
-      const actual=Math.min(recipient.hp,damage-absorbed);recipient.hp-=actual;
+      let actual=Math.min(recipient.hp,damage-absorbed);
+      if(target.relic>0) actual=Math.min(actual,Math.max(0,recipient.hp-1));
+      if(target.patternId==='chaosPhases') {
+        const gate=target.phase===1?Math.ceil(target.maxHp*2/3):target.phase===2?Math.ceil(target.maxHp/3):0;
+        if(target.phaseGate===actionSerial) actual=0;
+        else if(gate && recipient.hp-actual<=gate) {
+          actual=Math.max(0,recipient.hp-gate);target.phase++;target.phaseGate=actionSerial;
+          if(target.phase===3) target.sealThrough=hero.turns+1;
+          log(target.name+' · '+target.phase+'페이즈'+(target.phase===3?' 궁극기 봉인':''));
+        }
+      }
+      recipient.hp-=actual;
+      if(source===hero && actual) target.lastHit={...attribution};
       if(!recipient.hp && value(target,'immortal') && !mods.ignoreRevive) { recipient.hp=1;removeMarks(target,m=>m.values.immortal,1); }
       if(target===hero && source!==hero) {
         stats.damageTaken+=actual;
-        if(source?.isBoss || ['boss','dragon','vampire','holyGuardian','abyssLord'].includes(source?.kind)) stats.bossHits++;
+        if(source?.isBoss && mods.contact!==false) {
+          stats.bossHits++;stats.bossHitsById[source.monsterId]=(stats.bossHitsById[source.monsterId] || 0)+1;
+          if(source.patternId==='colossusFive' && mods.colossus && actual>0 && hero.hp>0) stats.colossusHits++;
+        }
         if(sacred.includes(jobId)) hero.power=Math.min(100,hero.power+10);
         charge(value(hero,'anchor')?35:jobId==='juggernaut'?24:12);
         if(value(hero,'rageStack')) mark(hero,'giantAtk',4,{atk:Math.min(.8,(value(hero,'rageAtk')||0)+.1),rageAtk:Math.min(.8,(value(hero,'rageAtk')||0)+.1)});
@@ -225,6 +317,10 @@
           const reflect=actual*value(hero,'reflect')+attackValue(hero)*value(hero,'reflectAtk');
           if(reflect>0) source.hp=Math.max(0,source.hp-round(reflect));
         }
+      }
+      if(source===hero && mods.direct && actual>0 && target.hp>0) {
+        const counter=value(target,'counter')+(mods.magic?value(target,'magicReflect'):0);
+        if(counter && !mods.ignoreReflect) hurt(hero,actual*counter,target,false,{contact:false});
       }
       grimoire?.onDamaged?.(shotContext(target,{source,damage:actual}));
       return actual;
@@ -244,7 +340,14 @@
         pen:s.armorPen || 0,hits:Math.max(1,s.hits||1),random:s.target.includes('무작위'),self,description:s.description});
     }
     function allCommands() {
+      const valak=aliveEnemies().some(e=>e.patternId==='archlichGauge');
+      if(valak && !spec.magic && !['adventurer','death','dullahan'].includes(jobId) && !profile.valakOffer && !stats.valakOffer)
+        return [skill('acceptValak','아크리치의 제안 수락',0,0,{choice:'accept',description:'발라크의 시련을 받아들입니다.'}),
+          skill('refuseValak','아크리치의 제안 거부',0,0,{choice:'refuse',description:'왕좌의 파갑 공격을 견디는 시련에 도전합니다.'})];
       const list=[strike,defend,...spec.skills,...lockedSpells.map(spellCommand)];
+      if(aliveEnemies().some(e=>e.patternId==='dragonPact') && jobId==='warlord' && !profile.dragonChoice)
+        list.push(skill('contractDragon','고룡과 계약',0,0,{choice:'contract',description:'공명 의식으로 전투를 끝내고 용의 축복을 얻습니다.'}));
+      if(aliveEnemies().some(e=>e.relic>0)) list.push(skill('breakRelic','성물함 파괴',0,0,{choice:'relic',description:'성물함을 두 번 타격해 리치의 불사를 해제합니다.'}));
       if(sacred.includes(jobId)) list.push(prayer);
       if(spec.magic) list.push(focus);
       if(['runeMage','runeMaster'].includes(jobId)) list.push(skill('rune','룬 각인',0,0,{rune:1}),skill('detonate','각인 기폭',0,0,{detonate:1.3,area:'all'}));
@@ -262,7 +365,8 @@
       return allCommands().map(a=>{
         const cooldown=hero.noCooldownTurns ? 0 : hero.cd[a.id] || 0;
         let reason='';
-        if(a.ult && hero.ult<hero.ultCost) reason='충전 '+gauge()+'%';
+        if(a.ult && aliveEnemies().some(e=>e.sealThrough>=hero.turns)) reason='궁극기 봉인';
+        else if(a.ult && hero.ult<hero.ultCost) reason='충전 '+gauge()+'%';
         else if(cooldown) reason='재사용 '+cooldown+'턴';
         else if(a.detonate && !hero.runes.length) reason='룬 필요';
         else if(mpCost(a)>hero.mp) reason='MP 부족';
@@ -367,6 +471,14 @@
     }
     function resolveHero(a,target) {
       hero.blockCharge=!!a.ult; const hits=[], harmed=new Set();
+      attribution={element:a.category || 'PHYSICAL',damageSource:a.spell || a.id==='trainingBolt'?'spell':'physical'};
+      if(a.choice) {
+        if(a.choice==='contract') {stats.dragonChoice='contract';for(const e of aliveEnemies()) e.withdrawn=true;}
+        else if(a.choice==='relic') {
+          const owner=aliveEnemies().find(e=>e.relic>0);if(owner && --owner.relic===0) log('생명 성물함이 파괴되었습니다.');
+        } else stats.valakOffer=a.choice;
+        return {source:'hero',targets:[],action:a.name,magic:true,category:'SPECIAL'};
+      }
       if(a.ult) hero.ult=0;
       mana(-mpCost(a));hero.power-=energyCost(a);
       if(a.cd && !hero.noCooldownTurns) hero.cd[a.id]=a.cd+1;
@@ -406,6 +518,7 @@
           if(mult>0) {
             const ctx=shotContext(t,{spell:a.spell,action:a});
             const mods=a.spell && grimoire?.hitMods ? grimoire.hitMods(a.spell,ctx) : {};
+            mods.direct=true;mods.magic=!!a.category;
             const evade=clamp((t.evasion || 0)+value(t,'evasion')-value(hero,'accuracy'),0,.85);
             if(!mods.sureHit && evade>0 && rng()<evade) {hits.push({id:t.id,text:'회피'});continue;}
             if(a.spell) grimoire?.beforeHit?.(a.spell,ctx);
@@ -421,6 +534,12 @@
             let raw=(atk+(a.defScale || 0)*defense(hero)+(a.hpScale || 0)*hero.hp)*factor+
               (a.hpBonus || 0)*t.maxHp+atk*value(hero,'follow')/(a.hits || 1);
             raw=(raw+(mods.flat || 0))*(1+(mods.bonus || 0)+value(hero,'extraFire')+value(hero,'extraIce')+value(hero,'extraLightning'));
+            if(a.category) {
+              const natural=String(t.element || '').toUpperCase();
+              const ignore=a.spell?.effects.some(e=>e.key==='ignoreElementImmunity');
+              if(!ignore && (value(t,'resist'+a.category) || natural===a.category)) raw*=value(t,'resist'+a.category)?.38:.85;
+              else if(weakAgainst[natural]===a.category) raw*=1.25;
+            }
             if(crit) raw*=1.5+value(hero,'critDamage')+(mods.critDamage || 0);
             let damage=dampen(raw,defense(t),(mods.pen ?? a.pen ?? 0)+(spec.pen || 0)+value(hero,'armorPen'));
             const execute=mods.execute || a.execute;
@@ -472,7 +591,72 @@
       deathChecks(a);hero.blockCharge=false;
       return {source:'hero',targets:hits,action:a.name,magic:!!a.category || spec.magic,category:a.category,ultimate:!!a.ult || a.spell?.tier===5};
     }
+    function intent(enemy,next=true) {
+      const turn=enemy.turns+(next?1:0), index=Math.max(0,turn-1);
+      if(enemy.patternId==='chaosPhases' && enemy.phase>=2) {
+        if(enemy.phase===3 && index%3===0) return move('종말의 봉인 · 궁극기 차단',1.2,{sealUlt:true,element:'CURSE'});
+        return index%2?move('창세 파편 삼연격',.68,{hits:3,element:'LIGHT'}):move('차원 붕괴',1.95,{dot:.4,element:'CURSE'});
+      }
+      const set=moveSet[enemy.patternId];
+      if(set) return set[index%set.length];
+      return turn%3===0?surgeAI:strikeAI;
+    }
+    function enemyBuffs(enemy,a) {
+      if(a.mend) {
+        const target=aliveEnemies().sort((x,y)=>x.hp/x.maxHp-y.hp/y.maxHp)[0];
+        if(target) heal(target,target.maxHp*a.mend);
+      }
+      if(a.ward) enemy.shield=Math.max(enemy.shield,round(enemy.maxHp*a.ward));
+      if(a.wardElement) {
+        mark(enemy,'elementWard',1,{['resist'+a.wardElement]:1});
+        enemy.wardElement=a.wardElement;
+      }
+      if(a.def || a.counter || a.magicReflect || a.buff || a.haste)
+        mark(enemy,'combatStance',a.buff || a.haste?2:1,{def:a.def||0,counter:a.counter||0,magicReflect:a.magicReflect||0,atk:a.buff||0,spd:a.haste||0});
+      if(a.partyBuff || a.partyWard) for(const ally of aliveEnemies()) {
+        if(a.partyBuff) mark(ally,'warcry',3,{atk:a.partyBuff});
+        if(a.partyWard) ally.shield=Math.max(ally.shield,round(ally.maxHp*a.partyWard));
+      }
+      if(a.summon && aliveEnemies().length<5) {
+        const old=enemies.find(e=>e.conjured&&!e.hp);
+        const i=old?old.index:enemies.length;
+        if(i<5) {
+          const guard=actor({name:'소환된 해골 근위병',maxHp:round(enemy.maxHp*.18),atk:round(enemy.atk*.55),def:round(enemy.def*.55),
+            kind:'undead',raceTags:['UNDEAD'],element:'DARK',rank:'normal',conjured:true,row:1,spd:enemy.spd-1,patternId:'strike',index:i},'enemy-'+i);
+          enemies[i]=guard;log('해골 근위병이 후열에 합류했습니다.');
+        }
+      }
+      if(a.sealUlt) enemy.sealThrough=hero.turns+1;
+    }
     function resolveEnemy(enemy) {
+      if(enemy.patternId) {
+        const a=intent(enemy,false),hits=[];
+        enemyBuffs(enemy,a);
+        for(let i=0;i<(a.hits || 1) && a.power>0 && hero.hp;i++) {
+          const target=hero.phase===3?'rearHead':'hero';
+          const evade=clamp((spec.evasion || 0)+value(hero,'evasion')-value(enemy,'accuracy'),0,1);
+          if(evade>0 && rng()<evade) {
+            if(jobId==='phantom') {charge(45);mark(hero,'counter',2,{riposte:.3});}
+            hits.push({id:target,text:'회피'});continue;
+          }
+          if(a.breakArmor) mark(hero,'brokenArmor',2,{def:-a.breakArmor},true);
+          const crit=!value(hero,'critImmune') && rng()<.06;
+          const element=a.element || enemy.element, resist=element==='FIRE' ? value(hero,'fireResist')+(['dragon','dragonLord'].includes(jobId)?.5:0) : 0;
+          const power=a.power*(enemy.rank==='elite'?1.12:enemy.rank==='guardian'?1.18:1);
+          const raw=attackValue(enemy)*power*(1-clamp(resist,0,.9))*(crit?(jobId==='juggernaut'?1.35:1.5):1);
+          const damage=hurt(hero,dampen(raw,defense(hero)),enemy,false,{colossus:!!a.colossus});
+          stats.lowestDefensePercent=Math.min(stats.lowestDefensePercent,round(100*defense(hero)/Math.max(1,hero.def)));
+          if(a.drain) heal(enemy,damage*a.drain);
+          hits.push({id:target,damage,crit});deathChecks(null);
+        }
+        if(a.dot) mark(hero,enemy.id+'-dot',2,{dot:attackValue(enemy)*a.dot},true);
+        for(const key of ['root','silence','curse']) if(a[key]) addStatus(hero,key,a[key]);
+        if(a.reverse) addStatus(hero,'healReverse',a.reverse);
+        if(a.slow) mark(hero,'slow',2,{spd:-a.slow},true);
+        if(a.strip) removeMarks(hero,m=>!m.negative,a.strip);
+        if(a.manaBurn) mana(-hero.maxMp*a.manaBurn);
+        return {source:enemy.id,targets:hits,action:a.name,magic:a.magic || !!a.element,category:a.element || enemy.element};
+      }
       const heavy=(enemy.turns%3===0 && !value(enemy,'attackDelay') && !value(enemy,'silence'));
       const accuracy=clamp((spec.evasion || 0)+value(hero,'evasion')-value(enemy,'accuracy'),0,1);
       if(accuracy>0 && rng()<accuracy) {
@@ -492,11 +676,13 @@
     }
     function startTurn(unit) {
       unit.turns++;
+      attribution={element:unit.marks.find(m=>m.values.dot)?.id.split('-')[0] || '',damageSource:'dot'};
       grimoire?.onTurnStart?.(shotContext(unit));
       const dot=value(unit,'dot');
       if(dot) {const n=hurt(unit,dot,unit===hero?null:hero);log(unit.name+' 지속 피해 '+n);}
       if(value(unit,'hpRegen')) heal(unit,unit.maxHp*value(unit,'hpRegen'));
       if(unit===hero) {
+        attribution={element:hero.spirit?.toUpperCase() || '',damageSource:'summon'};
         if(value(hero,'mpRegen')) mana(hero.maxMp*value(hero,'mpRegen'));
         hero.power=Math.min(100,hero.power+(jobId==='crusader'?15:0)+value(hero,'holyRegen')+(jobId==='dullahan'?6:0));
       }
@@ -504,6 +690,7 @@
     }
     function endTurn(unit) {
       if(unit===hero) {
+        attribution={element:hero.spirit?.toUpperCase() || '',damageSource:'summon'};
         if(jobId==='death') {
           const decay=Math.ceil(hero.temp*.25)+2;hero.temp=Math.max(0,hero.temp-Math.ceil(decay*(value(hero,'slowDecay')?.5:1)));
           stats.tempStatLevel=hero.temp;
@@ -535,6 +722,7 @@
     }
     function finish(out) {grimoire?.endBattle(profile);state.outcome=out;state.phase='FINISHED';state.activeId=null;notify();}
     async function resolveTurn(unit,a,target) {
+      actionSerial++;
       setPhase('ACTION_RESOLVE');
       const event=unit===hero?resolveHero(a,target):resolveEnemy(unit);
       state.last=event;
@@ -589,7 +777,7 @@
     }
     hero.hp=clamp(round(hero.maxHp*(profile.hpFraction ?? 1)),1,hero.maxHp);
     hero.mp=clamp(round(hero.maxMp*(profile.mpFraction ?? 1)),0,hero.maxMp);
-    return {state,stats,start,act,retreat,commands,gauge,result,dispose(){disposed=true;grimoire?.endBattle(profile);},get busy(){return busy;}};
+    return {state,stats,start,act,retreat,commands,gauge,result,intent,dispose(){disposed=true;grimoire?.endBattle(profile);},get busy(){return busy;}};
   }
   global.CaladorCombat={jobs,create,dampen};
 })(globalThis);

@@ -18,6 +18,14 @@
     ['hideout','이교도 은신처','hideout',69,176,'#af9abc']
   ].map(([id,name,kind,mx,my,color])=>Object.freeze({id,name,kind,mx,my,color}));
   const locations=new Map(sites.map(s=>[s.id,s]));
+  const hubZones=Object.freeze({
+    academy:'1-3',barracks:'1-2',altar:'4-2',forest:'4-1',tower:'5-1',
+    archive:'6-4',graveyard:'6-3',abyss:'8-3',shrine:'7-4',throne:'7-3',
+    holy:'2-1',battlefield:'3-1',hideout:'6-1'
+  });
+  const nativeHubArt=new Map();
+  const source=document.currentScript?.src;
+  const continentUrl=source ? new URL('./art/regions/continent.webp',source).href : 'game/art/regions/continent.webp';
   const roadPairs=[
     ['academy','barracks'],['academy','altar'],['academy','forest'],['academy','archive'],
     ['forest','throne'],['forest','altar'],['barracks','tower'],['barracks','graveyard'],
@@ -433,7 +441,7 @@
     landscapes.set(site.id,canvas);return canvas;
   }
   function paintLandscape(ctx,id) {
-    ctx.save();ctx.imageSmoothingEnabled=false;ctx.drawImage(landscapeCanvas(id),0,0);ctx.restore();
+    ctx.save();ctx.imageSmoothingEnabled=false;ctx.drawImage(nativeHubArt.get(id)||landscapeCanvas(id),0,0,W,H);ctx.restore();
   }
   function drawActor(ctx,job,x,y,opts) {window.CaladorActors.draw(ctx,job,x,y,opts);}
   function path(c,a,b,color,step=3) {
@@ -464,18 +472,35 @@
     }
     for(const [x,y,n] of [[102,47,15],[148,89,14],[78,132,11],[385,93,9],[298,162,10]])
       for(let i=0;i<n;i++)pine(c,x+(r()-.5)*25,y+(r()-.5)*9,4+r()*3,'#4e675b','#819078');
-    for(const [a,b] of roadPairs)path(c,locations.get(a),locations.get(b),'#b7b498',4);
+    return canvas;
+  }
+  function mapOverlay(c){
+    for(const [a,b] of roadPairs) {
+      const start=locations.get(a),end=locations.get(b);
+      c.save();c.translate(0,1);path(c,start,end,'#3a4439',4);c.restore();
+      path(c,start,end,'#efce8c',4);
+    }
     // Cartographer's compass.
     const x=458,y=26;
     line(c,'#b0b8a1',x-7,y,x+7,y);line(c,'#b0b8a1',x,y-8,x,y+8);
     poly(c,'#d5c994',[[x,y-9],[x+2,y],[x,y-1],[x-2,y]]);
     c.font='7px Georgia, serif';c.fillStyle='#d5c994';c.textAlign='center';c.fillText('N',x,y-12);
-    return canvas;
   }
-  let atlas=null;
+  let atlas=null, continent=null, atlasRequest=null;
+  function loadContinent(){
+    if(!atlasRequest)atlasRequest=new Promise(resolve=>{
+      const img=new Image();
+      img.onload=()=>{continent=img;resolve(img);};
+      img.onerror=()=>{atlasRequest=null;resolve(null);};
+      img.src=continentUrl;
+    });
+    return atlasRequest;
+  }
   function atlasView(c,site,highlight){
-    if(!atlas)atlas=atlasBase();
-    c.drawImage(atlas,0,0);
+    if(!continent && !atlas)atlas=atlasBase();
+    c.drawImage(continent||atlas,0,0,W,H);
+    if(continent)rect(c,'rgba(19,34,37,.20)',0,0,W,H);
+    mapOverlay(c);
     c.font='bold 8px "Malgun Gothic",sans-serif';c.textAlign='center';c.textBaseline='middle';
     for(const node of sites){
       const current=node.id===site.id, focused=node.id===highlight;
@@ -510,6 +535,19 @@
         rect(c,i%2?site.color:'#f7dfa2',x,y,1,1);
       }
     }
+    function requestArtwork(){
+      if(map) {
+        if(!continent)loadContinent().then(img=>{if(img&&!disposed&&map)paint();});
+        return;
+      }
+      const id=site.id;
+      if(nativeHubArt.has(id)||!window.CaladorScenery)return;
+      window.CaladorScenery.load(hubZones[id]).then(img=>{
+        if(!img)return;
+        nativeHubArt.set(id,img);
+        if(!disposed&&!map&&site.id===id)paint();
+      });
+    }
     function loop(ms){
       if(disposed)return;
       if(!map && !document.hidden && ms-lastDraw>=140){paint(ms);lastDraw=ms;}
@@ -517,7 +555,7 @@
     }
     function stopLoop(){if(frameRequest!==null)cancelAnimationFrame(frameRequest);frameRequest=null;}
     function startLoop(){stopLoop();if(!disposed && visible && !map && !document.hidden && !motion?.matches)frameRequest=requestAnimationFrame(loop);}
-    function setMap(value){map=Boolean(value);canvas.dataset.atlas=String(map);highlight=site.id;label();paint();startLoop();}
+    function setMap(value){map=Boolean(value);canvas.dataset.atlas=String(map);highlight=site.id;label();paint();requestArtwork();startLoop();}
     function setSite(id){
       const next=locations.get(id);if(!next)return false;
       site=next;setMap(false);return true;
@@ -564,7 +602,7 @@
       visible=entries[0]?.isIntersecting??false;startLoop();
     }) : null;
     observer?.observe(canvas);
-    label();paint();startLoop();
+    label();paint();requestArtwork();startLoop();
     return {
       setMap,setSite,
       setJob(id,grade){job=id;spiritGrade=grade;paint();},

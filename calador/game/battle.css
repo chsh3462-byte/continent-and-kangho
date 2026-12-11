@@ -28,3 +28,7 @@
 @media(max-width:760px){.bt-grid{grid-template-columns:1fr;gap:14px}.bt-aside{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.bt-panel{padding:12px;margin:0}.bt-targets{margin-bottom:12px}.bt-heading{margin-bottom:12px}}
 @media(max-width:430px){.bt-commands{grid-template-columns:repeat(2,minmax(0,1fr))}.bt-targets{gap:4px}.bt-round,.bt-outcome{top:5px;font-size:10px;padding:3px 6px}.bt-round{left:5px}.bt-outcome{right:5px}.bt-action{min-height:44px}.bt-panel{padding:9px}.bt-sub{max-width:60%;text-align:right}}
 @media(prefers-reduced-motion:reduce){.bt-wrap *{transition:none!important}}
+.bt-target .bt-rank{display:block;padding-top:2px;font-size:10px;font-weight:400;color:#b3c0b7}.bt-target strong{text-align:left}.bt-targets:has(.bt-target:nth-child(4)) .bt-target{flex-basis:135px}
+.calador-spell-icon{display:inline-block;flex:none;image-rendering:pixelated;background-repeat:no-repeat;background-color:#151920;vertical-align:middle}
+.gr-spell-heading{display:flex;align-items:center;gap:10px}.gr-spell-heading .gr-name{margin-bottom:0}
+.gr-slot-choice .calador-spell-icon{margin-right:6px}.bt-action.bt-spell{display:grid;grid-template-columns:26px minmax(0,1fr);column-gap:7px;justify-content:initial;align-content:center}.bt-action.bt-spell .calador-spell-icon{grid-row:1/3;align-self:center}

@@ -18,8 +18,8 @@
     hideout: ['뱀파이어 로드', 'vampire', '흑기사에게 충성의 맹세를 요구하는 군주입니다.']
   };
   const quests = {
-    academy:'입문 의뢰를 받고 연습 마력탄을 3회 적중한 뒤 보고하세요.',
-    barracks:'토벌 의뢰를 받고 몬스터 3마리를 처치한 뒤 기사로 전직하세요.',
+    academy:'입문 의뢰를 받고 연습 마력탄을 3회 적중하세요. Lv.4부터 1-3의 시험관 그리모어를 쓰러뜨리고 학원에서 전직할 수 있습니다.',
+    barracks:'토벌 의뢰로 몬스터 3마리를 처치하세요. Lv.4부터 1-2의 수석 교관 가렌을 쓰러뜨리고 사관학교에서 전직할 수 있습니다.',
     altar:'화염·빙결·번개로 각각 적중한 뒤 원소 공명 시험을 보고하세요.',
     forest:'정령핵으로 계약을 맺고, 정령계 시련을 통해 등급을 높이세요.',
     tower:'마력 회로 조율과 고대 룬 석판 해독을 진행하세요.',
@@ -32,7 +32,36 @@
     battlefield:'전장의 시련을 통해 용과 계약하거나 직접 토벌하세요.',
     hideout:'마기 흡수와 뱀파이어 로드의 맹세를 진행하세요.'
   };
-  const bosses = new Set(['boss','dragon','holyGuardian','elementGuardian','abyssLord','spiritGuardian','vampire']);
+  const fieldTrials = {
+    '1-2':['knightExam'],'1-3':['mageExam'],'2-1':['paladinExam'],'2-4':['holyExam'],
+    '3-1':['warlordExam'],'3-3':['dragonChoice'],'3-4':['bastionTrial'],'3-5':['dragonLordTrial'],
+    '4-1':['spiritCommunion'],'4-2':['elementTrial'],'4-3':['archmageTrial'],'4-4':['spiritKingTrial'],'4-5':['spiritKingTrial'],
+    '5-1':['arcaneTrial'],'5-2':['runeTablet'],'5-3':['truthTrial','runeMasterTrial'],
+    '6-1':['darkOath'],'6-2':['vampireOath'],'6-3':['necroRitual'],'6-4':['abyssTrial'],
+    '7-2':['phylactery'],'7-3':['archlichAwakening','archlichOffer'],'7-4':['holyGuardian'],
+  };
+  const resources={spiritCore:['spiritCores','정령핵'],grimoirePage:['bookPages','금서 조각'],soulFragment:['soulFragments','망자의 영혼 파편']};
+  function syncMaterials(p,s) {
+    const records=new Map(p.inventory.map(item=>[item.id,item]));
+    for(const [id,[field,name]] of Object.entries(resources)) {
+      if(s[field]>0) records.set(id,{id,name,amount:s[field]});
+      else records.delete(id);
+    }
+    p.inventory=[...records.values()];
+  }
+  const contractId = /^spiritContract\.(fire|water|wind|earth|light|dark)\.([1-4])$/;
+  function readBag(raw,accept = () => true) {
+    const out=new Map();
+    for(const item of Array.isArray(raw)?raw:[]) {
+      if(!item || typeof item.id!=='string' || !item.id || !accept(item.id)) continue;
+      const n=int(item.amount,0,1e8,0);
+      if(!n) continue;
+      const old=out.get(item.id);
+      if(old) old.amount=Math.min(1e8,old.amount+n);
+      else out.set(item.id,{id:item.id,name:String(item.name || item.id).slice(0,90),amount:n});
+    }
+    return [...out.values()];
+  }
   const int=(v,lo,hi,fallback=lo)=> Number.isFinite(v) ? Math.min(hi,Math.max(lo,Math.floor(v))) : fallback;
   const cost = level => 40 + 8 * level;
   const nameOf = id => RANKS[id]?.name || mageJobsData[id]?.name || '모험가';
@@ -40,6 +69,10 @@
     const raw = saved?.version===1 ? saved : {};
     const level=int(raw.level,1,150);
     const progress=new CharacterProgression('adventurer',raw.progress,level);
+    const gradeMap={};
+    for(const id of progress.s.contracts) {
+      gradeMap[id]=int(raw.spiritGrades?.[id],1,4,id===progress.s.spiritType?progress.s.spiritRank:1);
+    }
     const player={
       version:1, name:'모험가', level, xp:int(raw.xp,0,2000), statXp:int(raw.statXp,0,1e7),
       gold:int(raw.gold,0,1e9), wins:int(raw.wins,0,1e8), site:Object.hasOwn(SITES,raw.site)?raw.site:'academy',
@@ -47,18 +80,35 @@
       equippedSpells:Array.isArray(raw.equippedSpells)?raw.equippedSpells.slice(0,5):[],
       spiritGrant:typeof raw.spiritGrant==='string'?raw.spiritGrant:'',
       tempStatLevel:int(raw.tempStatLevel,0,1e6),
+      worldVersion:1,zoneId:typeof raw.zoneId==='string' ? raw.zoneId:'1-1',
+      visitedZones:Array.isArray(raw.visitedZones)?[...new Set(raw.visitedZones.filter(id=>typeof id==='string'))]:['1-1'],
+      raceKills:Object.fromEntries(Object.entries(raw.raceKills || {}).filter(([tag,n])=>/^[A-Z_]+$/.test(tag) && Number.isSafeInteger(n) && n>=0)),
+      inventory:readBag(raw.inventory),scrolls:readBag(raw.scrolls,id=>CaladorSpells.get(id)),spiritGrades:gradeMap,
       visited:Array.isArray(raw.visited)?[...new Set(raw.visited.filter(id=>Object.hasOwn(SITES,id)))]:['academy'],
       journal:Array.isArray(raw.journal)?raw.journal.filter(v=>typeof v==='string').slice(-12):[],
       hpFraction:raw.hpFraction===0.8?0.8:1, mpFraction:raw.mpFraction===0.8?0.8:1
     };
+    for(const [id,[field]] of Object.entries(resources)) {
+      const amount=player.inventory.find(item=>item.id===id)?.amount || 0;
+      progress.s[field]=Math.max(amount,progress.s[field]);
+    }
     const sync=()=>{
       const s=progress.s;
+      syncMaterials(player,s);
       Object.assign(player,{level:s.level,statLevel:s.statLevel,jobId:s.rank,levelLocked:progress.hidden,
-        spiritGrade:s.spiritRank,spiritId:s.spiritType,contracts:s.contracts,spiritContracts:s.contracts,dragonRoute:s.dragon==='용의 축복'?'contract':'slay',sageLegacy:s.sageLegacy});
-      if(player.jobId==='spirit')CaladorSpells.grantContract(player);
+        spiritGrade:s.spiritRank,spiritId:s.spiritType,contracts:s.contracts,spiritContracts:s.contracts,dragonRoute:s.dragon==='용의 축복'?'contract':s.dragon==='용인화'?'slay':'',
+        dragonChoice:s.dragon==='용의 축복'?'contract':s.dragon==='용인화'?'slay':'',
+        valakOffer:s.offer==='수락'?'accept':s.offer==='거부'?'refuse':'',sageLegacy:s.sageLegacy});
+      if(player.jobId==='spirit') {
+        player.spiritGrades[s.spiritType]=s.spiritRank;
+        CaladorSpells.grantContract(player);
+      }
     };
     sync();
-    return {player,progress,sync};
+    const run={player,progress,sync,resolved:new WeakSet()};
+    if(globalThis.CaladorWorld && !canEnterZone(run,player.zoneId).allowed) player.zoneId='1-1';
+    player.visitedZones=[...new Set([...player.visitedZones,player.zoneId])];
+    return run;
   }
   function save(run,storage=localStorage) {
     storage.setItem(SAVE_KEY,JSON.stringify({...run.player,isCombatLocked:false,progress:run.progress.s}));
@@ -78,24 +128,54 @@
     const choices={holy:'성국',battlefield:'무한 전쟁터',hideout:'이교도 은신처'};
     if (choices[id]) run.progress.choose(choices[id],id);
   }
-  function encounter(run) {
-    const p=run.player, [name,kind]=encounters[p.site], tough=bosses.has(kind);
-    const atk=20+p.level*4.5+p.statLevel*3.5;
-    const enemy={id:kind,name,kind,isBoss:tough, maxHp:Math.round(atk*(tough?7.2:3.7)),atk:Math.round(atk*(tough?1.7:0.96)),def:Math.floor(5+p.level*0.62),spd:tough?15:8};
-    const enemies=[enemy];
-    if(p.level>=30 && ['archive','holy','battlefield','hideout'].includes(p.site)){
-      const kind=p.site==='holy'||p.site==='archive'?'demon':'wolf';
-      enemies.push({id:'escort',name:kind==='demon'?'마족 정찰병':'검은 늑대',kind,row:1,maxHp:Math.round(enemy.maxHp*.4),atk:Math.round(atk*.55),def:2,spd:9});
+  function canEnterZone(run,id) {
+    return globalThis.CaladorWorld.access(run.player,id);
+  }
+  function selectZone(run,id) {
+    if(!canEnterZone(run,id).allowed) return false;
+    run.player.zoneId=id;
+    if(!run.player.visitedZones.includes(id)) run.player.visitedZones.push(id);
+    return true;
+  }
+  function worldEncounter(run,id,mode='normal',rng=Math.random) {
+    if(!selectZone(run,id)) return null;
+    return globalThis.CaladorWorld.encounter(run.player,id,mode,rng);
+  }
+  function encounter(run) { return worldEncounter(run,run.player.zoneId,'normal'); }
+  function spend(bag,entry) {
+    if(--entry.amount===0) bag.splice(bag.indexOf(entry),1);
+  }
+  function useScroll(run,id) {
+    const p=run.player,entry=p.scrolls.find(item=>item.id===id);
+    if(!entry || p.learnedSpells.includes(id) || !CaladorSpells.learn(p,id)) return false;
+    spend(p.scrolls,entry);log(run,CaladorSpells.get(id).name+' 스크롤 해독');
+    return true;
+  }
+  function useItem(run,id) {
+    const p=run.player,s=run.progress.s,entry=p.inventory.find(item=>item.id===id);
+    if(!entry || p.isCombatLocked) return false;
+    if(id==='spiritDivineContract') {
+      const spell='SPIRIT-5-01';
+      if(p.learnedSpells.includes(spell) || !CaladorSpells.learn(p,spell)) return false;
+    } else {
+      const parts=contractId.exec(id);
+      if(!parts || p.jobId!=='spirit') return false;
+      const [,element,rawGrade]=parts, grade=Number(rawGrade);
+      if(s.contracts.includes(element) && p.spiritGrades[element]>=grade) return false;
+      if(!s.contracts.includes(element)) s.contracts.push(element);
+      p.spiritGrades[element]=Math.max(p.spiritGrades[element] || 1,grade);
+      s.spiritType=element;s.spiritRank=p.spiritGrades[element];run.sync();
     }
-    return {name,enemies,siteId:p.site,xp:Math.ceil(cost(p.level)*(p.level<4?1.4:tough?1.15:.87)),gold:tough?24:12};
+    spend(p.inventory,entry);log(run,entry.name+' 사용');
+    return true;
   }
   function actions(run) {
     const p=run.player, pr=run.progress,s=pr.s, site=p.site;
     const list=pr.questOptions().filter(a=>a.site===site);
     const add=(id,label,ready=true)=>list.push({id,label,ready,site});
-    if(s.rank==='warlord'&&site==='battlefield'&&!s.dragon) add('용의 축복','비룡과 계약 · 용의 축복');
+
     if(s.rank==='black'&&site==='hideout'&&!s.oath) add('충성 맹세','뱀파이어 로드에게 충성 맹세',s.vampireKills>0);
-    if(pr.job==='knight'&&!pr.hidden&&site==='throne'&&!s.offer) {add('수락','아크리치의 제안 수락');add('거부','아크리치의 제안 거부');}
+
     return list;
   }
   function perform(run,id) {
@@ -106,6 +186,7 @@
       p.hpFraction=this.hp; p.mpFraction=this.resource;
     }};
     if(!run.progress.choose(id,p.site,vitals))return false;
+    if(Object.hasOwn(CaladorAdvancement.SPIRITS || {},id) && p.jobId==='spirit') run.progress.s.spiritRank=p.spiritGrades[id] || 1;
     run.sync();log(run,q.label);return true;
   }
   function promote(run,id) {
@@ -117,49 +198,116 @@
     });
     log(run,nameOf(id)+' 전직');return true;
   }
-  function resolve(run,result,originalEncounter) {
-    const p=run.player,pr=run.progress,s=pr.s, stats=result.stats||{};
+  function matchedKills(enc,reported) {
+    const roster=new Map(enc.enemies.map(unit=>[unit.id,unit]));
+    const list=[];
+    for (const kill of reported || []) {
+      const unit=roster.get(kill.id);
+      if(!unit) continue;
+      roster.delete(kill.id);
+      list.push({...kill,monsterId:unit.monsterId,kind:unit.kind,rank:unit.rank || unit.role,
+        raceTags:unit.raceTags || [],isBoss:unit.isBoss,template:unit});
+    }
+    return list;
+  }
+  function earn(s,id) {
+    if(!s.worldTrials.includes(id))s.worldTrials.push(id);
+  }
+  function applyTrial(run,result,enc,complete) {
+    const p=run.player,s=run.progress.s,st=result.stats||{};
+    const boss=enc.mode==='boss' && enc.enemies.some(m=>m.isBoss);
+    if(!boss) return [];
+    const allowed=fieldTrials[enc.zoneId] || [];
+    const triggers=(enc.triggerIds || []).filter(id=>allowed.includes(id));
+    const survived=['victory','retreat'].includes(result.outcome);
+    const valak=triggers.includes('archlichOffer');
+    if(valak && run.progress.job==='knight' && !run.progress.hidden && !s.offer) {
+      const choice={accept:'수락',refuse:'거부'}[st.valakOffer];
+      if(choice) {s.offer=choice;log(run,'발라크의 제안 '+choice);}
+    }
+    if(valak && s.offer==='거부' && survived && Number.isFinite(st.lowestDefensePercent) && st.lowestDefensePercent<=20) {
+      s.defense=Math.min(s.defense,st.lowestDefensePercent);earn(s,'valakRefusedTrial');
+    }
+    if(triggers.includes('bastionTrial') && s.rank==='juggernaut' && survived && st.defenses===0) {
+      const colossus=enc.enemies.find(enemy=>enemy.isBoss);
+      const contacts=st.colossusHits ?? st.bossHitsById?.[colossus.monsterId] ?? st.bossHitsById?.[colossus.id] ?? 0;
+      if(contacts>=5) {s.survived=Math.max(5,s.survived);earn(s,'bastionTrial');}
+    }
+    if(result.outcome!=='victory') return [];
+    if(triggers.includes('dragonChoice') && s.rank==='warlord' && !s.dragon) {
+      if(st.dragonChoice==='contract') s.dragon='용의 축복';
+      if(complete && st.dragonChoice==='slay') s.dragon='용인화';
+      if(s.dragon) {earn(s,'dragonChoice');log(run,'이그니라크 · '+s.dragon);}
+    }
+    if(!complete) return [];
+    for(const id of triggers) {
+      if(['dragonChoice','bastionTrial','archlichOffer','archlichAwakening'].includes(id)) continue;
+      earn(s,id);
+    }
+    if(valak && run.progress.job==='knight' && s.offer==='수락') {s.trial=true;earn(s,'valakAcceptedTrial');}
+    if(triggers.includes('archlichAwakening') && s.rank==='lich' && s.lichSouls>=100) earn(s,'archlichAwakening');
+    return triggers;
+  }
+  function resolve(run,result,enc,rng=Math.random) {
+    const empty={xp:0,statExp:0,gold:0,items:[],scrolls:[]};
+    if(!enc || !enc.zoneId || !enc.enemies?.length || run.resolved.has(enc) || !['victory','defeat','retreat'].includes(result?.outcome)) return empty;
+    run.resolved.add(enc);
+    const p=run.player, pr=run.progress, s=pr.s, st=result.stats || {};
     p.hpFraction=1;p.mpFraction=1;
-    if(p.jobId==='death')p.tempStatLevel=int(stats.tempStatLevel,0,1e6);
-    if(result.outcome!=='victory')return {xp:0,gold:0};
-    const before=p.level;
-    for(const hit of stats.hits||[]) {
-      const cat=String(hit.category||'').toLowerCase();
+    if(p.jobId==='death') p.tempStatLevel=int(st.tempStatLevel,0,1e6);
+    const kills=matchedKills(enc,st.kills);
+    const complete=kills.length===enc.enemies.length;
+    const triggers=applyTrial(run,result,enc,complete);
+    run.sync();
+    if(result.outcome!=='victory') return empty;
+    const peaceful=enc.zoneId==='3-3' && enc.mode==='boss' && st.dragonChoice==='contract';
+    if(!complete && !peaceful) return empty;
+    const levelBefore=p.level;
+    for(const hit of st.hits || []) {
+      const cat=String(hit.category || '').toLowerCase();
       if(hit.runeChain && !hit.damage && s.rank==='runeMage')s.runeChains++;
       pr.recordSpell({skill:{id:hit.trainingBolt?'trainingBolt':'spell',element:cat==='special'?'arcane':cat},
         damage:hit.damage,chain:!!hit.chain,runeChain:!!hit.runeChain});
     }
-    const kills=stats.kills||[];
     for(const kill of kills) {
-      const element=String(kill.element||'').toLowerCase();
-      pr.onKill(kill.kind,{zone:p.site,cursed:kill.cursed,element:element==='special'?'arcane':element});
+      const tags=kill.raceTags;
+      const kind=s.rank==='shadow' && tags.includes('LICH')?'lich':tags.includes('DEMON')?'demon':tags.includes('LICH')?'lich':kill.kind;
+      const element=String(kill.element || '').toLowerCase();
+      pr.onKill(kind,{zoneId:enc.zoneId,rank:kill.rank,raceTags:tags,cursed:kill.cursed,
+        triggers:kill.isBoss?triggers:[],element:element==='special'?'arcane':element});
+      if(kill.isBoss && kind!=='boss') s.bosses++;
+      for(const tag of tags) if(/^[A-Z_]+$/.test(tag)) p.raceKills[tag]=(p.raceKills[tag] || 0)+1;
     }
-    pr.onDamage(Number(stats.damageTaken)||0);
-    for(let i=0;i<(stats.absorbs||0);i++)pr.onAbsorb();
-    for(let i=0;i<(stats.drains||0);i++)pr.onDrain();
-    if (s.rank==='juggernaut' && !stats.defenses && stats.bossHits>=5) s.survived=Math.max(s.survived,stats.bossHits);
-    if (s.offer==='거부' && Number.isFinite(stats.lowestDefensePercent)) s.defense=Math.min(s.defense,stats.lowestDefensePercent);
-    const xp=originalEncounter.xp, gold=originalEncounter.gold;
+    pr.onDamage(int(st.damageTaken,0,1e9));
+    // Only a victory after the third absorption can replace the impossible Lv.151.
+    if(complete && s.rank==='black' && s.absorbLevel===150 && s.absorbs>=3) s.cappedAbsorbVictory=true;
+    for(let i=0;i<int(st.absorbs,0,10000);i++)pr.onAbsorb();
+    for(let i=0;i<int(st.drains,0,10000);i++)pr.onDrain();
+    const xp=pr.hidden?0:kills.reduce((n,k)=>n+int(k.template.exp,0,1e8),0);
+    const statExp=kills.reduce((n,k)=>n+int(k.template.statExp,0,1e8),0);
+    const gold=complete?int(enc.gold,0,1e8):Math.round(kills.reduce((n,k)=>n+int(k.template.exp,0,1e8),0)*.16);
     p.wins++;p.gold+=gold;
     if(!pr.hidden) {
       p.xp+=xp;
+      const demonHunt=kills.length>0 && kills.every(k=>k.raceTags.includes('DEMON'));
       while(s.level<pr.maxTrainingLevel && p.xp>=cost(s.level)) {
         const step=cost(s.level);
-        pr.levelTo(s.level+1,kills.length>0&&kills.every(k=>k.kind==='demon')?'마족':'사냥');
+        pr.levelTo(s.level+1,demonHunt?'마족':'사냥');
         p.xp-=step;
       }
       if(s.level>=pr.maxTrainingLevel)p.xp=Math.min(p.xp,cost(s.level)-1);
     }
-    p.statXp+=xp;
-    while(s.statLevel<200 && p.statXp>=50+s.statLevel*6){p.statXp-=50+s.statLevel*6;s.statLevel++;}
+    p.statXp+=statExp;
+    while(s.statLevel<200 && p.statXp>=50+s.statLevel*6) {p.statXp-=50+s.statLevel*6;s.statLevel++;}
     if(s.statLevel>=200)p.statXp=0;
+    const drops=globalThis.CaladorWorld.rollDrops(enc,kills,rng);
+    for(const item of drops.items) if(Object.hasOwn(resources,item.id)) s[resources[item.id][0]]+=item.amount;
+    p.inventory=readBag([...p.inventory,...drops.items]);
+    p.scrolls=readBag([...p.scrolls,...drops.scrolls],id=>CaladorSpells.get(id));
     pr.autoAdvance();run.sync();
-    log(run,originalEncounter.name+' 격파'+(before!==p.level?' · Lv.'+p.level:''));
-    if(pr.job==='mage' && originalEncounter.enemies.some(e=>e.isBoss)){
-      const unknown=CaladorSpells.all.filter(spell=>!p.learnedSpells.includes(spell.id) && !CaladorSpells.learnReason(p,spell));
-      if(unknown.length){const scroll=unknown[p.wins%unknown.length];CaladorSpells.learn(p,scroll.id);log(run,'전리품 마도서 · '+scroll.name);}
-    }
-    return {xp,gold};
+    log(run,enc.name+(peaceful?' 공명 의식 완료':' 승리')+(levelBefore!==p.level?' · Lv.'+p.level:''));
+    if(drops.items.length || drops.scrolls.length) log(run,'전리품 · '+[...drops.items,...drops.scrolls].map(it=>it.name+' ×'+it.amount).join(', '));
+    return {xp,statExp,gold,items:drops.items,scrolls:drops.scrolls};
   }
-  window.CaladorCampaign={create,save,load,travel,encounter,actions,perform,promote,resolve,log,cost,nameOf,encounters,quests,SAVE_KEY};
+  window.CaladorCampaign={create,save,load,travel,canEnterZone,selectZone,worldEncounter,encounter,actions,perform,promote,resolve,useItem,useScroll,log,cost,nameOf,encounters,quests,SAVE_KEY};
 })();

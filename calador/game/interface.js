@@ -44,23 +44,27 @@
     const box=node('section','panel-section');box.append(node('h3','',title));
     if(description)box.append(node('p','',description));body.append(box);return box;
   }
-  function row(box,title,description,action){
+  function portraitUrl(id){return "game/art/portraits/"+(({cadet:"adventurer",apprentice:"mage"})[id]||id)+".webp";}
+  function row(box,title,description,action,jobId){
     const line=node('div','modal-row'),copy=node('div');
     copy.append(node('strong','',title));if(description)copy.append(node('p','',description));
+    if(jobId){const img=node('img','route-portrait');img.src=portraitUrl(jobId);img.alt='';line.append(img);line.classList.add('job-route');}
     line.append(copy);if(action)line.append(action);box.append(line);
   }
   function redraw(){
     run.sync();
     $('siteName').textContent=A.SITES[p.site].name;
     $('district').textContent='서부 대륙  /  '+(p.site==='academy'?'학원 지구':p.site==='barracks'?'사관 지구':'전직 거점');
-    $('jobName').textContent=C.nameOf(p.jobId);$('lv').textContent='Lv. '+p.level;
+    $('jobName').textContent=C.nameOf(p.jobId);$('jobPortrait').src=portraitUrl(p.jobId);$('lv').textContent='Lv. '+p.level;
     $('statLv').textContent=p.statLevel;$('gold').textContent=p.gold.toLocaleString()+' G';
     const max=C.cost(p.level),bound=p.levelLocked||p.level>=150;
     $('xpText').textContent=bound?'레벨 고정':p.xp+' / '+max;
     $('xpBar').style.width=(bound?100:Math.min(100,p.xp/max*100))+'%';
-    $('enemyName').textContent=C.encounters[p.site][0];$('enemyDesc').textContent=C.encounters[p.site][2];
+    const zone=CaladorWorld.zone(p.zoneId)||CaladorWorld.zones[0];
+    $('enemyName').textContent=zone.name;
+    $('enemyDesc').textContent='권장 '+CaladorWorld.levelText(zone)+' · '+zone.raceTags.map(CaladorWorld.raceName).join(' / ');
     $('missionText').textContent=p.site==='academy'&&p.jobId==='adventurer'&&pr.s.academyStarted?
-      '연습 마력탄 '+Math.min(3,pr.s.academyHits)+'/3회 적중 · Lv.4에 입문 의뢰를 보고하세요.':C.quests[p.site];
+      '연습 마력탄 '+Math.min(3,pr.s.academyHits)+'/3회 · 입문 의뢰 보고와 1-3 시험관 그리모어 토벌이 필요합니다.':C.quests[p.site];
     $('saveStatus').textContent=persisted?'이 기기에 자동 저장':'저장 공간을 사용할 수 없음';
     field?.setJob(p.jobId,p.spiritGrade);
   }
@@ -91,7 +95,7 @@
       const location=A.SITES[site].name;
       row(next,C.nameOf(id)+' · '+(r.level?'Lv.'+r.level:'히든'),location+' · '+pr.condition(id),
         here?button('전직',()=>{if(C.promote(run,id)){commit();redraw();openPanel(section);notify(C.nameOf(id)+'로 전직했습니다.');}},allowed):
-        button('거점 이동',()=>{visit(site);openPanel('site');}));
+        button('거점 이동',()=>{visit(site);openPanel('site');}),id);
     }
     if(!localOnly){
       const journal=block('최근 기록');
@@ -99,13 +103,39 @@
       if(!p.journal.length)journal.append(node('p','','의뢰와 전투를 완료하면 이곳에 기록됩니다.'));
     }
   }
+  function renderLoot(){
+    const scrolls=block('마도서 스크롤','레벨과 학파 조건을 만족하면 스크롤을 한 장 사용해 영구 습득합니다.');
+    if(!p.scrolls.length)scrolls.append(node('p','','보유한 스크롤이 없습니다.'));
+    for(const drop of p.scrolls){
+      const spell=CaladorSpells.get(drop.id);
+      const known=p.learnedSpells.includes(drop.id);
+      const reason=known?'이미 습득한 마법입니다.':CaladorSpells.learnReason(p,spell);
+      row(scrolls,drop.name+' × '+drop.amount,reason||'지금 습득할 수 있습니다.',
+        button('스크롤 해독',()=>{if(C.useScroll(run,drop.id)){commit();openPanel('loot');}},!reason));
+    }
+    const items=block('아이템');
+    if(!p.inventory.length)items.append(node('p','','보유한 전리품이 없습니다.'));
+    for(const item of p.inventory){
+      const isContract=item.id.startsWith('spiritContract.')||item.id==='spiritDivineContract';
+      row(items,item.name,'보유 '+item.amount+'개',isContract?button('계약서 사용',()=>{
+        if(C.useItem(run,item.id)){commit();redraw();openPanel('loot');}
+        else {const msg=node('p','hunt-reason','현재 직업 또는 정령 등급으로는 이 계약서를 사용할 수 없습니다.');msg.setAttribute('role','status');items.querySelector('.hunt-reason')?.remove();items.prepend(msg);}
+      }):null);
+    }
+  }
   function openPanel(key){
     if(battle){notify('전투가 끝나면 거점 메뉴를 열 수 있습니다.');return;}
     if(key==='field'){close();return;}
-    section=key;book?.destroy?.();book=null;body.replaceChildren();
-    $('panelTitle').textContent=({site:'거점 의뢰',jobs:'전직 수첩',book:'마도서',map:'대륙 지도'})[key];
+    section=key;book?.destroy?.();book=null;atlas?.destroy();atlas=null;body.replaceChildren();
+    $('panelTitle').textContent=({site:'거점 의뢰',jobs:'전직 수첩',book:'마도서',hunt:'사냥터 선택',loot:'전리품',map:'대륙 지도'})[key];
     mark(key);
     if(key==='book')book=CaladorSpellbook.mount(body,p,()=>{commit();redraw();},{canStudy:p.site==='academy'});
+    else if(key==='loot')renderLoot();
+    else if(key==='hunt')CaladorHunts.mount(body,run,{
+      enter:id=>{const ok=C.selectZone(run,id);if(ok){commit();redraw();}return ok;},
+      start:fight,
+      visit:id=>{visit(id);openPanel('site');}
+    });
     else if(key==='map'){
       const preview=node('canvas','atlas-preview');body.append(preview);
       atlas?.destroy();atlas=CaladorField.mount(preview,{site:p.site,job:p.jobId,onTravel:visit});atlas.setMap(true);
@@ -123,13 +153,16 @@
     const reward=C.resolve(run,result,enc);
     $('worldPane').hidden=false;$('battlePane').hidden=true;$('battlePane').replaceChildren();
     commit();redraw();$('fight').focus();
-    const message=result.outcome==='victory'?'승리 · 경험치 +'+reward.xp+' · '+reward.gold+' G':result.outcome==='retreat'?'거점으로 후퇴했습니다.':'거점에서 다시 눈을 떴습니다.';
+    const drops=[...(reward.items||[]),...(reward.scrolls||[])];
+    const ending=result.stats?.dragonChoice==='contract'?'계약 성립':'승리';
+    const message=result.outcome==='victory'?ending+' · 경험치 +'+reward.xp+' · 스탯 경험치 +'+reward.statExp+' · '+reward.gold+' G'+(drops.length?' · '+drops[0].name+(drops.length>1?' 외 '+(drops.length-1)+'종':''):''):result.outcome==='retreat'?'거점으로 후퇴했습니다.':'거점에서 다시 눈을 떴습니다.';
     notify(message+(p.jobId!==previous?' · '+C.nameOf(p.jobId)+' 전직':''));
   }
-  function fight(){
+  function fight(id=p.zoneId,mode='normal'){
     if(battle)return;
+    const enc=C.worldEncounter(run,id,mode);
+    if(!enc){notify(C.canEnterZone(run,id).reason||'입장할 수 없는 사냥터입니다.');return;}
     close();field?.setMap(false);
-    const enc=C.encounter(run);
     $('worldPane').hidden=true;$('battlePane').hidden=false;
     try{
       battle=CaladorBattleView.mount($('battlePane'),{player:p,encounter:enc,onFinish:res=>finish(res,enc)});
@@ -143,6 +176,7 @@
   $('openAtlas').addEventListener('click',()=>{openPanel('map');});
   modal.addEventListener('close',()=>field?.setMap(false));
   $('siteQuests').addEventListener('click',()=>openPanel('site'));
-  $('closePanel').addEventListener('click',close);$('fight').addEventListener('click',fight);
+  $('closePanel').addEventListener('click',close);$('fight').addEventListener('click',()=>fight());
+  $('huntChooser').addEventListener('click',()=>openPanel('hunt'));
   redraw();
 })();

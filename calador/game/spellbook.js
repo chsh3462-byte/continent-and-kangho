@@ -78,6 +78,7 @@
           draw();
         },'gr-slot-choice');
         choice.setAttribute('aria-pressed',String(state.slot === i));
+        if(name && globalThis.CaladorSpellIcons) choice.prepend(CaladorSpellIcons.icon(id,22));
         slot.append(choice);
         if (name) {
           const remove = button('해제',() => {
@@ -118,8 +119,11 @@
         const row = el('article','gr-entry');
         row.dataset.school = spell.category;
         const info = el('div','gr-info');
-        info.append(el('span','gr-meta',db.categories[spell.category] + ' · ' + spell.tier + '티어 · Lv.' + spell.reqLevel),
-          el('h4','gr-name',spell.name),el('p','gr-effect',spell.description),
+        const heading=el('div','gr-spell-heading'), labels=el('div');
+        if(globalThis.CaladorSpellIcons) heading.append(CaladorSpellIcons.icon(spell.id,42));
+        labels.append(el('span','gr-meta',db.categories[spell.category] + ' · ' + spell.tier + '티어 · Lv.' + spell.reqLevel),el('h4','gr-name',spell.name));
+        heading.append(labels);
+        info.append(heading,el('p','gr-effect',spell.description),
           el('span','gr-target',spell.target + ' · MP ' + spell.mpCost));
         const actions = el('div','gr-actions');
         if (equipped.has(spell.id)) {
