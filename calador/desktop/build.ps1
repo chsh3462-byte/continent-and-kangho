@@ -30,6 +30,6 @@ foreach ($item in @('index.html','crest.png','game')) {
 }
 $downloads = Join-Path $root 'downloads'
 [IO.Directory]::CreateDirectory($downloads) | Out-Null
-$archive = Join-Path $downloads 'Calador-0.4.0-Windows-x64.zip'
+$archive = Join-Path $downloads 'Calador-0.4.1-Windows-x64.zip'
 Compress-Archive -LiteralPath $target -DestinationPath $archive -Force
 Get-FileHash -LiteralPath $archive -Algorithm SHA256 | Select-Object Hash,Path

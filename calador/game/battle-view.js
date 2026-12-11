@@ -80,6 +80,82 @@
     rect('#5b4d3f',-3,-35,2,2);rect('#5b4d3f',2,-35,2,2);
     rect('#7b5a49',-8,-30,15,3);rect('#a36956',-5,-29,3,7);rect('#e5ba73',0,-26,2,2);
   }
+  const TWO_PI=Math.PI*2;
+  const clamp=(n,lo,hi)=>Math.max(lo,Math.min(n,hi));
+  const ease=t=>t*t*(3-2*t);
+  const spiritIds={fire:'z4-1-n3',water:'z4-1-n4',wind:'z4-1-n5',earth:'z4-1-n6',light:'z4-4-n1',dark:'z4-4-n2',primal:'z4-1-e1'};
+  const bossRig={
+    bleed:'beast',counterStance:'soldier',rotatingShield:'float',venomWeb:'spider',earthArmor:'heavy',
+    darkBash:'heavy',reverseHeal:'caster',fireDarkCleave:'heavy',demonJudgment:'wing',tripleFlame:'beast',tripleDark:'soldier',
+    warCry:'soldier',rapidStrike:'soldier',dragonPact:'dragon',colossusFive:'heavy',dragonKing:'dragon',
+    spiritBloom:'heavy',flameGuardian:'float',frostGuardian:'caster',tempestGuardian:'float',earthGuardian:'beast',
+    lightKing:'wing',darkKing:'wing',twilightKing:'float',arcaneReflect:'heavy',runeTriad:'heavy',akashicTrial:'float',
+    stellarSeal:'caster',darkOath:'caster',vampiricOath:'caster',undeadLegion:'caster',abyssTrial:'heavy',
+    undeadMarch:'heavy',phylactery:'float',archlichGauge:'float',holySeal:'soldier',timeWarp:'float',
+    primalElements:'float',infernalCurse:'wing',chaosPhases:'float'
+  };
+  function motionKind(unit) {
+    if(bossRig[unit.patternId]) return bossRig[unit.patternId];
+    const name=unit.name || '';
+    if(/슬라임|잉크 정령/.test(name)) return 'slime';
+    if(/거미/.test(name)) return 'spider';
+    if(/와이번|비룡|드래곤|수호룡|뇌전룡/.test(name)) return 'dragon';
+    if(/박쥐|천둥새|가고일|픽시|날개|천사|세라핌/.test(name)) return 'wing';
+    if(/들개|늑대|사냥개|토끼|두더지|드레이크|샐러맨더|키메라|혈마|포식자/.test(name)) return 'beast';
+    if(/철갑|갑주|방패|골렘|거인|거신|인형|석상|전차|트렌트|타이탄|중장|중보병/.test(name)) return 'heavy';
+    if(/정령|마도서|봉인서|망령|구체|왜곡체|밴시|리치|성좌 지도|수호성좌/.test(name)) return 'float';
+    if(/사제|술사|학자|수도|서기|마도사|전도사|치유사|기록자|현혹|진$/.test(name)) return 'caster';
+    return 'soldier';
+  }
+  function seedPhase(id) {
+    let seed=0;
+    for(const ch of String(id)) seed=(seed*31+ch.charCodeAt(0))>>>0;
+    return (seed%997)/997;
+  }
+  // Strips move around the central torso: extremities can flap, stride or sway
+  // independently without splitting transparent sprites into rectangular cutouts.
+  function paintBody(ctx,sprite,rig,width,height,wave,load,strike,recoil,still) {
+    const {width:sw,height:sh}=sprite;
+    const sizeX=Math.max(1,Math.round(width)), sizeY=Math.max(1,Math.round(height));
+    if(still) {ctx.drawImage(sprite,-Math.floor(sizeX/2),-sizeY,sizeX,sizeY);return;}
+    const fly=rig==='wing' || rig==='dragon';
+    const pliable=rig==='slime' || rig==='float';
+    const flex=rig==='heavy'?.02:pliable?.135:.062;
+    const stretch=clamp(1+flex*(-load+strike*.6-recoil*.65+wave*(pliable?.25:.10)),.79,1.18);
+    const drawnW=Math.max(1,Math.round(sizeX*(1+(1-stretch)*(pliable?.7:.25))));
+    const drawnH=Math.max(1,Math.round(sizeY*stretch));
+    ctx.save();
+    const bend=(rig==='heavy'?.044:.09)*(strike-load*.72-recoil);
+    ctx.transform(1,0,bend,1,0,0);
+    const left=-Math.floor(drawnW/2),strips=12;
+    for(let i=0;i<strips;i++) {
+      const start=Math.round(i*sw/strips),end=Math.round((i+1)*sw/strips);
+      const x=Math.round(i*drawnW/strips),right=Math.round((i+1)*drawnW/strips);
+      if(end===start || right===x) continue;
+      const t=(i+.5)/strips*2-1, edge=Math.abs(t)**1.5;
+      let pull=0,lift=0;
+      if(fly) {
+        lift=(-wave*(rig==='dragon'?.045:.075)-load*.07+strike*.065)*edge;
+        pull=wave*.045*edge;
+      } else if(rig==='beast' || rig==='spider') {
+        const legs=rig==='spider'?Math.sin(t*8+wave*1.5)*edge:Math.max(0,-t);
+        lift=(wave*.019-load*.05+strike*.075)*legs;
+        pull=(strike*.045-load*.025)*legs;
+      } else if(pliable) {
+        lift=wave*t*.026;
+        pull=wave*edge*.034;
+      } else {
+        // Weapon/arm to the left and cape to the right of the planted figure.
+        const arm=Math.max(0,-t)**1.3;
+        lift=arm*(load*.065-strike*.10+wave*.013);
+        pull=arm*(load*.06-strike*.07)+edge*wave*(rig==='caster'?.034:.009);
+      }
+      const dh=Math.max(1,Math.round(drawnH*(1+pull)));
+      ctx.drawImage(sprite,start,0,end-start,sh,left+x,-dh+Math.round(drawnH*lift),right-x,dh);
+    }
+    ctx.restore();
+  }
+
   function mount(root,options={}) {
     if(!root) throw new Error('전투 화면을 열 위치가 필요합니다.');
     const wrap=el('div','bt-wrap');
@@ -112,8 +188,11 @@
       bg.fillStyle=overlay;bg.fillRect(0,0,W,H);
     }
     shade();
-    let battle,frameId=0,idleFrame=0,disposed=false,finished=false,selected='enemy-0',anim=null,settle=null,idleNow=0;
-    const art=new Map();
+    let battle,frameId=0,disposed=false,finished=false,selected='enemy-0',anim=null;
+    let clock=0,lastTime=null,lastPaint=-Infinity,visualPhase=1,wasPhylactery=false;
+    const motionQuery=global.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const reduced=()=>Boolean(motionQuery?.matches);
+    const art=new Map(), requested=new Set(), rigs=new WeakMap();
     const zone=options.encounter?.zoneId;
     if(typeof zone==='string' && /^\d+-\d+$/.test(zone)) loadArt('game/art/zones/'+zone+'.webp').then(img=>{
       if(!img || disposed)return;
@@ -121,141 +200,251 @@
       bg.imageSmoothingEnabled=false;bg.drawImage(img,Math.floor((img.width-rw)/2),Math.floor((img.height-rh)/2),rw,rh,0,0,W,H);
       shade(true);scene();
     });
-    for(const template of options.encounter?.enemies || []) {
-      const id=template.monsterId;
-      if(!id)continue;
-      if(template.isBoss || template.rank==='boss') {
-        loadArt('game/art/bosses/'+encodeURIComponent(id)+'.webp').then(img=>{if(img && !disposed){art.set(id,img);scene();}});
-      } else if(global.CaladorBestiary?.has(id)) {
-        global.CaladorBestiary.ready(id).then(()=>{if(!disposed)scene();});
+    async function ensureArt(id,boss=false) {
+      if(!id || requested.has(id))return;
+      requested.add(id);
+      let sprite;
+      if(boss) sprite=await loadArt('game/art/bosses/'+encodeURIComponent(id)+'.webp');
+      else if(global.CaladorBestiary?.has(id) && await global.CaladorBestiary.ready(id)) {
+        const [, , , sw,sh]=global.CaladorBestiary.frames[id];
+        sprite=document.createElement('canvas');sprite.width=sw;sprite.height=sh;
+        global.CaladorBestiary.draw(sprite.getContext('2d'),id,Math.round(sw/2),sh,{width:sw,height:sh});
       }
+      if(sprite && !disposed) {art.set(id,sprite);scene();}
     }
-    const reduced=global.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const sceneState=()=>battle?.state;
+    for(const unit of options.encounter?.enemies || []) ensureArt(unit.monsterId,unit.isBoss || unit.rank==='boss');
     function position(id) {
-      if(id==='hero') return {x:151,y:183};
-      if(id==='rearHead') return {x:103,y:163};
+      if(id==='hero') return {x:135,y:190};
+      if(id==='rearHead') return {x:93,y:163};
+      if(id==='companion') return {x:103,y:196};
       const all=battle?.state.enemies || [],unit=all.find(e=>e.id===id);
-      if(all.length<=1 || !unit)return {x:324,y:177};
+      if(all.length<=1 || !unit)return {x:325,y:181};
       const lane=all.filter(e=>e.row===unit.row), slot=lane.indexOf(unit);
-      const x=(unit.row?362:286)+(slot%2)*27+Math.floor(slot/2)*18;
-      return {x,y:Math.round(179+(slot-(lane.length-1)/2)*Math.min(29,83/Math.max(1,lane.length-1)))};
+      const side=lane.length===1?0:slot/(lane.length-1)-.5;
+      const span=Math.min(75,Math.max(0,(lane.length-1)*35));
+      return {x:Math.round((unit.row?382:291)+side*span*.81),
+        y:Math.round((unit.row?152:189)+side*span)};
     }
     function marker(x,y,color) {
       c.fillStyle=color;for(const [dx,dy,w,h] of [[-11,0,5,1],[-8,2,16,1],[7,0,5,1],[-13,-2,2,1],[12,-2,2,1]]) c.fillRect(x+dx,y+dy,w,h);
     }
-    function illustratedEnemy(unit,x,y,isSource,isHurt,stage,p) {
-      const sprite=art.get(unit.monsterId);
-      const troopArt=!sprite && global.CaladorBestiary?.has(unit.monsterId);
-      if(!sprite && !troopArt)return false;
-      const large=!!sprite;
-      const solo=battle.state.enemies.filter(e=>e.hp && !e.withdrawn).length===1;
-      const size=large?(solo?92:72):unit.isGuardian || unit.rank==='elite'?54:46;
-      const levitates=['arcaneReflect','rotatingShield','akashicTrial','stellarSeal','archlichGauge','primalElements','chaosPhases','timeWarp','lightKing','darkKing'].includes(unit.patternId);
-      const breathe=reduced?0:Math.sin(idleNow/315+unit.index*1.7);
-      const lift=levitates?3+Math.round(breathe*1.5):0;
-      const recoil=isHurt&&!reduced?Math.round((1-p)*3):0;
-      const pose=isSource && !reduced ? (stage==='prepare'?-p:stage==='travel'?p:stage==='hit'?1:stage==='return'?1-p:0) : 0;
-      c.save();c.translate(Math.round(x),Math.round(y));
-      c.fillStyle=levitates?'#19263250':'#19263282';c.beginPath();c.ellipse(0,1,Math.round(size*.24),large?5:3,0,0,Math.PI*2);c.fill();
-      c.translate(recoil,-lift-Math.round(Math.max(0,breathe)));
-      if(pose)c.transform(1,0,-.035*pose,1,0,0);
-      if(isHurt && p<.63)c.filter='brightness(1.5) saturate(.65)';
-      let drawn=true;
-      if(sprite) {
-        const ratio=Math.min(size/sprite.width,size/sprite.height),sw=Math.max(1,Math.round(sprite.width*ratio)),sh=Math.max(1,Math.round(sprite.height*ratio));
-        c.drawImage(sprite,-Math.floor(sw/2),-sh,sw,sh);
-      } else drawn=global.CaladorBestiary.draw(c,unit.monsterId,0,0,{width:size,height:size,flip:false});
-      c.restore();return drawn;
-    }
-    function scene() {
-      const s=sceneState();if(!s) return;
-      const fx=anim?.event, stage=anim?.stage || 'idle',p=anim?.p || 0;
-      c.save();c.clearRect(0,0,W,H);
-      if(stage==='hit' && !reduced) c.translate(Math.round(Math.sin(p*23)*1.8),0);
-      c.drawImage(landscape,0,0);
-      if(fx?.ultimate && ['prepare','travel','hit'].includes(stage)) {c.fillStyle='rgba(13,10,32,.40)';c.fillRect(0,0,W,H);}
-      const actors=[...s.enemies.filter(e=>!e.withdrawn && (e.hp || fx?.targets.some(t=>t.id===e.id))),s.hero];
-      actors.sort((a,b)=>position(a.id).y-position(b.id).y);
-      for(const u of actors) {
-        let {x,y}=position(u.id);const isHero=u===s.hero, source=fx?.source===u.id, hurt=stage==='hit' && fx?.targets.some(t=>t.id===u.id);
-        const dir=isHero?1:-1, phase=s.hero.phase;
-        if(source && !reduced && !fx.magic) {
-          const dest=position(fx.targets[0]?.id || (isHero?selected:'hero'));
-          const dist=(dest.x-x)*.62;
-          if(stage==='prepare') x-=Math.round(2*p*dir);
-          if(['travel','hit','return'].includes(stage)) x+=Math.round(dist*(stage==='travel'?p:stage==='return'?1-p:1));
-        }
-        if(!isHero && u.id===selected && u.hp) marker(x,y+2,'#ffe1a2');
-        const job=isHero?u.jobId:targetSprite(u);
-        const actorOpts={scale:1,facing:isHero?'right':'left',pose:hurt?'hurt':source?(fx.ultimate?'ultimate':fx.magic?'skill':'attack'):'idle',
-          phase:isHero?phase:1,frame:stage==='idle'?(reduced?0:(idleNow/950)%1):stage==='hit'?.62:Math.max(.05,p),spiritGrade:isHero?s.hero.spiritGrade:0};
-        if(isHero) {
-          actorOpts.spirit=s.hero.spirit;actorOpts.form=valueMark(s.hero,'dragonForm')?'drake':valueMark(s.hero,'transform')?'blessed':'';
-        }
-        if(!isHero && illustratedEnemy(u,x,y,source,hurt,stage,p)) { /* drawn with original monster artwork */ }
-        else if(job==='training') dummy(c,Math.round(x),Math.round(y));
-        else if(!isHero && fieldMonster(c,job,u,Math.round(x),Math.round(y),actorOpts.pose)) { /* fully drawn */ }
-        else if(global.CaladorField?.drawActor) global.CaladorField.drawActor(c,job,Math.round(x),Math.round(y),actorOpts);
-        else dummy(c,Math.round(x),Math.round(y));
-        if(u.shield) {
-          const size=art.has(u.monsterId)?(actors.length===2?87:67):isHero?39:46;
-          const cx=Math.round(x),cy=Math.round(y-size*.48);
-          for(let i=0;i<35;i++) {
-            const a=i*Math.PI*2/35+idleNow*.00015;
-            c.fillStyle=i%5===0?'#d4f7f6b8':'#9ac6de80';
-            c.fillRect(Math.round(cx+size*.45*Math.cos(a)),Math.round(cy+size*.55*Math.sin(a)),i%5===0?2:1,1);
-          }
-        }
-        if(isHero && phase===3) {
-          const head=position('rearHead');c.fillStyle='#bc9ace';
-          for(let k=0;k<11;k++) c.fillRect(head.x+4*k,head.y-10+Math.round(k*1.3),1,1);
-          global.CaladorField?.drawActor?.(c,job,head.x,head.y,{...actorOpts,rearHead:true});
-        }
+    function snapshot(unit) {
+      let config=rigs.get(unit);
+      if(!config) {
+        const rig=motionKind(unit), seed=seedPhase((unit.monsterId || unit.name)+'/'+unit.id);
+        const period={slime:1040,beast:1320,spider:990,wing:880,dragon:1760,float:1900,heavy:2240,caster:1780,soldier:1580}[rig];
+        config={rig,seed,period:period*(.89+seed*.22)};rigs.set(unit,config);
       }
-      if(fx && (stage==='travel' || stage==='hit')) {
-        const origin=position(fx.source), targets=fx.targets.length?fx.targets:[{id:fx.source}];
-        const color=elements[fx.category] || (fx.ultimate?'#ffcf78':'#f8dfad');
-        for(const target of targets) {
-          const point=position(target.id);
-          if(stage==='travel' && fx.magic) {
-            const tx=Math.round(origin.x+(point.x-origin.x)*p),ty=Math.round(origin.y-25+(point.y-origin.y)*p-15*Math.sin(p*Math.PI));
-            c.fillStyle=color;c.fillRect(tx-3,ty-1,7,3);c.fillRect(tx-1,ty-3,3,7);
-          } else if(stage==='hit') {
-            c.fillStyle=color;
-            for(let j=0;j<9;j++) {const angle=j*Math.PI*2/9,r=4+p*(fx.ultimate?23:13);c.fillRect(point.x+roundCos(angle,r),point.y-23+roundSin(angle,r),j%3===0?3:2,2);}
-          }
-        }
+      return config;
+    }
+    function depth(y){return clamp(.83+(y-140)*.0045,.77,1.24);}
+    function companion(hero) {
+      if(hero.summoned || hero.jobId==='spirit') {
+        const monsterId=spiritIds[hero.spirit] || spiritIds.fire;
+        return {id:'companion',monsterId,rig:'float',name:'계약 정령'};
+      }
+      const summon=hero.marks.find(m=>m.values.summon);
+      if(!summon)return null;
+      const hound=summon.id.includes('hellhound');
+      return {id:'companion',monsterId:hound?'z2-2-n3':'z6-3-n1',rig:hound?'beast':'soldier',name:'소환수'};
+    }
+    function model(unit,s,event,stage,p) {
+      const hero=unit===s.hero,head=unit.id==='rearHead',ally=unit.id==='companion',player=hero||head;
+      let {x,y}=position(unit.id);
+      const {rig:detected,seed,period}=player || ally?{rig:'soldier',seed:.21,period:1600}:snapshot(unit);
+      const rig=unit.rig || detected;
+      const wave=reduced()?0:Math.sin(TWO_PI*(clock/period+seed));
+      const dir=player||ally ? 1 : -1;
+      const source=event?.source===unit.id, contact=event?.targets.find(t=>t.id===unit.id);
+      const hit=contact && stage==='hit', recovery=contact && stage==='return';
+      const missed=!!contact?.text;
+      const recoil=reduced() || missed ? 0 : hit?Math.sin(Math.min(1,p*2.2)*Math.PI*.5):recovery?(1-ease(p)):0;
+      const dodge=reduced() || !missed?0:hit?Math.sin(p*Math.PI):0;
+      const load=source && !reduced()?(stage==='prepare'?ease(p):stage==='travel'?1-ease(Math.min(1,p*2)):0):0;
+      const strike=source && !reduced()?(stage==='travel'?ease(p):stage==='hit'?1:stage==='return'?1-ease(p):0):0;
+      const target=event?.targets[0];
+      // Self-casts, guard, misses and supportive commands use their actual stage anchors.
+      // A physical source moves in both projected axes, so painter order follows contact.
+      if(source && !reduced() && target && !event.magic) {
+        const dest=position(target.id);
+        const distance=dest.x-x;
+        x+=(distance-Math.sign(distance)*Math.min(Math.abs(distance),unit.isBoss?50:31))*strike-dir*4*load;
+        y+=(dest.y-y)*strike*.94;
+      }
+      x-=dir*(recoil*6+dodge*9);
+      const monsterId=unit.monsterId || (unit.conjured?'z6-3-n1':null);
+      const solo=s.enemies.filter(e=>!e.withdrawn).length===1;
+      // Use the opaque body height, not the transparent margins around the character atlas.
+      const robe=hero && (s.hero.jobId==='adventurer' || global.CaladorCombat.jobs[s.hero.jobId]?.magic);
+      const actorScale=depth(y)*(robe?1.52:hero?1.22:head?1.28:1);
+      const base=hero?(robe?30:43):head?27:ally?31:unit.isBoss?(solo?90:72):unit.isGuardian||unit.rank==='elite'?55:46;
+      const size=Math.round(base*actorScale);
+      const floats=rig==='float'||rig==='wing',bound=rig==='beast'||rig==='spider'||rig==='slime'||rig==='dragon';
+      let lift=floats?size*(.07+(wave+1)*.028):0;
+      if(bound && source && !event.magic && stage==='travel' && !reduced()) lift+=Math.sin(p*Math.PI)*size*(rig==='dragon'?.18:rig==='heavy'?.05:.12);
+      if(rig==='slime' && !reduced())lift+=Math.max(0,wave-.5)*size*.08;
+      if(head)lift=3+wave;
+      return {id:unit.id,unit,hero,head,ally,player,source,rig,monsterId,size,wave,load,strike,recoil,
+        flash:!!hit && !missed,spawnFade:!unit.hp && !ally && !head?stage==='return'?1-p:1:1,
+        x:Math.round(x),y:Math.round(y),lift:Math.round(lift),scale:actorScale};
+    }
+    function drawShadow(m) {
+      const airborne=clamp(m.lift/Math.max(1,m.size*.35),0,1);
+      const w=Math.max(3,Math.round(m.size*(m.rig==='beast'||m.rig==='spider'?.31:.22)*(1-airborne*.28)));
+      c.fillStyle='rgba(17,24,33,'+(.36-airborne*.14)+')';
+      c.beginPath();c.ellipse(m.x,m.y+1,w,Math.max(2,Math.round(w*.21)),0,0,TWO_PI);c.fill();
+      if(!airborne) {c.fillStyle='#222c3b40';c.fillRect(m.x-Math.round(w*.48),m.y,Math.max(2,Math.round(w*.96)),2);}
+    }
+    function frameFor(stage,p) {
+      if(stage==='prepare')return p*.24;
+      if(stage==='travel')return .24+p*.35;
+      if(stage==='hit')return .59;
+      if(stage==='return')return .60+p*.40;
+      return reduced()?0:(clock%1550)/1550;
+    }
+    function drawUnit(m,s,event,stage,p) {
+      c.save();
+      c.globalAlpha=m.spawnFade;
+      const {unit}=m;
+      const job=m.player?s.hero.jobId:targetSprite(unit);
+      const pose= m.player && anim?.revive && (stage==='return'||stage==='hit')?'revive':
+        m.flash || m.recoil?'hurt':m.source?(event.ultimate?'ultimate':event.magic?'skill':'attack'):'idle';
+      const opts={scale:1,shadow:false,facing:m.player || m.ally?'right':'left',pose,magic:!!event?.magic,actionName:m.source?event?.action:undefined,
+        phase:m.player?s.hero.phase:1,stage:pose==='idle'?'idle':stage,stageProgress:pose==='idle'?0:p,timeMs:clock,reducedMotion:reduced(),
+        frame:pose==='idle'?frameFor('idle',0):pose==='revive'?(stage==='hit'?p*.36:.36+p*.64):pose==='hurt'?(stage==='hit'?p*.5:.5+p*.5):frameFor(stage,p),
+        spiritGrade:0,form:m.player?(valueMark(s.hero,'dragonForm')?'drake':valueMark(s.hero,'transform')?'blessed':''):'',
+        rearHead:m.head};
+      if(unit.monsterId || m.monsterId)ensureArt(m.monsterId,unit.isBoss);
+      c.translate(m.x,m.y-m.lift);
+      if(m.flash && p<.58 && !reduced())c.filter='brightness(1.6) saturate(.65)';
+      const sprite=art.get(m.monsterId);
+      if(!m.player && sprite) {
+        const fit=m.size/Math.max(sprite.width,sprite.height);
+        if(m.ally)c.scale(-1,1);
+        paintBody(c,sprite,m.rig,sprite.width*fit,sprite.height*fit,m.wave,m.load,m.strike,m.recoil,reduced());
+      } else {
+        c.scale(m.scale,m.scale);
+        if(m.ally && !sprite) { /* The contracted spirit will appear as soon as its local atlas is decoded. */ }
+        else if(m.player && global.CaladorActors) global.CaladorActors.draw(c,job,0,0,opts);
+        else if(job==='training')dummy(c,0,0);
+        else if(!m.player && fieldMonster(c,job,unit,0,0,pose)) { /* local fallback while illustrations load */ }
+        else if(global.CaladorField?.drawActor)global.CaladorField.drawActor(c,job,0,0,opts);
+        else dummy(c,0,0);
       }
       c.restore();
+      if(unit.shield) {
+        const size=m.size,cy=m.y-m.lift-size*.46;
+        for(let i=0;i<35;i++) {
+          const a=i*TWO_PI/35+clock*.00015;
+          c.fillStyle=i%5?'#9ac6de80':'#d4f7f6b8';
+          c.fillRect(Math.round(m.x+size*.45*Math.cos(a)),Math.round(cy+size*.53*Math.sin(a)),i%5?1:2,1);
+        }
+      }
+    }
+    function anchor(m) {return {x:m.x,y:Math.round(m.y-m.lift-m.size*.55)};}
+    function effects(event,models,stage,p) {
+      if(!event || !['travel','hit','return'].includes(stage))return;
+      const source=models.get(event.source);if(!source)return;
+      const start=anchor(source),color=elements[event.category] || (event.ultimate?'#ffcf78':'#f8dfad');
+      const grouped=new Map();
+      for(const t of event.targets) {
+        const item=grouped.get(t.id)||{damage:0,crit:false,text:''};item.damage+=t.damage||0;item.crit||=!!t.crit;item.text=t.text||item.text;grouped.set(t.id,item);
+      }
+      if(!grouped.size) grouped.set(source.id,{text:'',damage:0,self:true});
+      for(const [id,hit] of grouped) {
+        const recipient=models.get(id);if(!recipient)continue;
+        const at=anchor(recipient), dx=at.x-start.x,dy=at.y-start.y;
+        if(stage==='travel' && event.magic && !reduced()) {
+          c.fillStyle=color;
+          if(id===source.id) {
+            for(let k=0;k<9;k++){const a=k*TWO_PI/9+p*.5;c.fillRect(Math.round(at.x+Math.cos(a)*p*13),Math.round(at.y+Math.sin(a)*p*6),2,2);}
+          } else {
+            for(let k=3;k>=0;k--) {
+              const t=Math.max(0,ease(p)-k*.057),x=Math.round(start.x+dx*t),y=Math.round(start.y+dy*t-Math.sin(t*Math.PI)*12);
+              c.globalAlpha=1-k*.19;c.fillRect(x-2,y-1,5-k,3);
+              if(!k)c.fillRect(x,y-3,1,7);
+            }
+            c.globalAlpha=1;
+          }
+        }
+        if(stage==='hit' && !reduced() && !hit.text) {
+          c.fillStyle=color;
+          for(let i=0;i<9;i++){const a=i*TWO_PI/9,rad=5+p*(event.ultimate?20:11);c.fillRect(Math.round(at.x+Math.cos(a)*rad),Math.round(at.y+Math.sin(a)*rad),i%3?2:3,2);}
+        }
+        if((stage==='hit' || stage==='return') && !hit.self) {
+          const text=hit.damage?String(hit.damage)+(hit.crit?'!':''):(hit.text || '0');
+          const tx=at.x,ty=Math.round(recipient.y-recipient.lift-recipient.size-4-(reduced()?0:stage==='return'?p*9+2:p*2));
+          c.textAlign='center';c.font='bold 10px system-ui';c.lineWidth=2;c.strokeStyle='#312a31';c.fillStyle=hit.crit?'#ffcd6d':'#fff4da';
+          c.strokeText(text,tx,ty);c.fillText(text,tx,ty);
+        }
+      }
+    }
+    function scene() {
+      const s=battle?.state;if(!s || disposed || document.hidden)return;
+      const event=anim?.event,stage=anim?.stage || 'idle',p=anim?.p || 0;
+      const involved=new Set(event?.targets.map(t=>t.id));if(event)involved.add(event.source);
+      const units=[s.hero,...s.enemies.filter(e=>!e.withdrawn && (e.hp || involved.has(e.id)))];
+      if(s.hero.phase===3 && s.hero.head)units.push({...s.hero.head,id:'rearHead'});
+      const pet=companion(s.hero);if(pet)units.push(pet);
+      const actors=units.map(unit=>model(unit,s,event,stage,p)).sort((a,b)=>a.y-b.y||a.x-b.x);
+      const byId=new Map(actors.map(m=>[m.id,m]));
+      c.save();c.clearRect(0,0,W,H);
+      if(stage==='hit' && event?.targets.some(t=>t.damage) && !reduced())c.translate(Math.round(Math.sin(p*TWO_PI*2)*(1-p)*1.6),0);
+      c.drawImage(landscape,0,0);
+      if(event?.ultimate && !reduced() && stage!=='return'){c.fillStyle='rgba(13,10,32,.32)';c.fillRect(0,0,W,H);}
+      for(const m of actors)drawShadow(m);
+      const target=byId.get(selected);if(target?.unit.hp)marker(target.x,target.y+2,'#ffe1a2');
+      if(byId.has('rearHead')){
+        const head=byId.get('rearHead'),body=byId.get('hero');c.fillStyle='#bc9ace';
+        for(let i=0;i<=12;i++)c.fillRect(Math.round(head.x+(body.x-head.x)*i/12),Math.round(head.y+(body.y-head.y)*i/12-7),1,1);
+      }
+      for(const m of actors)drawUnit(m,s,event,stage,p);
+      effects(event,byId,stage,p);c.restore();
     }
     function valueMark(u,key) {return u.marks.some(item=>item.values[key]);}
-    function roundCos(a,r) {return Math.round(Math.cos(a)*r);}
-    function roundSin(a,r) {return Math.round(Math.sin(a)*r);}
-    function idleTick(now) {
-      if(disposed || reduced)return;
-      if(!document.hidden && !anim && now-idleNow>110) {idleNow=now;scene();}
-      idleFrame=requestAnimationFrame(idleTick);
+
+    // The visual clock is never consulted by combat resolution. Only one RAF is
+    // pending, shared by idle poses and the Promise for the current action.
+    function schedule() {
+      if(!disposed && !document.hidden && !frameId && (anim || (!reduced() && !battle?.state.outcome))) frameId=requestAnimationFrame(tick);
+    }
+    function completeAction() {
+      if(!anim)return;
+      const done=anim.done;anim=null;fxText.textContent='';scene();done();
+    }
+    function tick(now) {
+      frameId=0;
+      if(disposed || document.hidden){lastTime=null;return;}
+      const delta=lastTime==null?0:Math.max(0,now-lastTime);lastTime=now;clock+=delta;
+      if(anim) {
+        anim.elapsed+=delta;
+        const elapsed=anim.elapsed, phases=anim.steps;
+        let passed=0;
+        for(const [stage,duration] of phases) {
+          if(elapsed<passed+duration) {anim.stage=stage;anim.p=(elapsed-passed)/duration;break;}
+          passed+=duration;
+        }
+        if(elapsed>=anim.duration)completeAction();
+        else {scene();lastPaint=now;}
+      } else if(now-lastPaint>=50) {scene();lastPaint=now;}
+      schedule();
+    }
+    function onDisplayChange() {
+      cancelAnimationFrame(frameId);frameId=0;lastTime=null;
+      if(document.hidden || reduced())completeAction();
+      scene();schedule();
     }
     function animate(event) {
-      if(disposed) return Promise.resolve();
-      return new Promise(resolve=>{
-        settle=resolve;
-        const steps=reduced?[['hit',100]]:[['prepare',95],['travel',145],['hit',100],['return',135]];
-        let i=0,begin=performance.now();
-        const tick=now=>{
-          if(disposed) return;
-          const [stage,time]=steps[i],p=Math.min(1,(now-begin)/time);
-          anim={event,stage,p};scene();
-          const hitText=event.targets.map(t=>t.text || (t.crit?'치명 ':'')+t.damage).join(' · ');
-          fxText.textContent=stage==='hit'?(hitText || event.action):'';
-          if(p===1) {
-            i++;begin=now;
-            if(i===steps.length) {anim=null;settle=null;fxText.textContent='';scene();resolve();return;}
-          }
-          frameId=requestAnimationFrame(tick);
-        };
-        frameId=requestAnimationFrame(tick);
+      const h=battle.state.hero;
+      const revive=h.phase>visualPhase || (!wasPhylactery && h.phylactery);
+      visualPhase=h.phase;wasPhylactery=!!h.phylactery;
+      if(disposed || document.hidden)return Promise.resolve();
+      return new Promise(done=>{
+        const steps=reduced()?[['hit',105]]:[
+          ['prepare',event.ultimate?185:115],['travel',event.magic?185:155],['hit',105],['return',revive?240:176]
+        ];
+        anim={event,revive,steps,done,stage:steps[0][0],p:0,elapsed:0,duration:steps.reduce((n,s)=>n+s[1],0)};
+        fxText.textContent=event.action;lastTime=performance.now();scene();schedule();
       });
     }
     function refresh() {
@@ -315,11 +504,15 @@
     }
     battle=global.CaladorCombat.create({...options,animate,update:refresh});
     exit.onclick=()=>{if(battle.retreat()) refresh();};
-    refresh();battle.start();if(!reduced)idleFrame=requestAnimationFrame(idleTick);
+    document.addEventListener('visibilitychange',onDisplayChange);
+    motionQuery?.addEventListener('change',onDisplayChange);
+    refresh();battle.start();schedule();
     return {battle,destroy() {
       if(disposed) return;
-      disposed=true;battle.dispose();cancelAnimationFrame(frameId);cancelAnimationFrame(idleFrame);
-      if(settle) {settle();settle=null;}root.replaceChildren();
+      disposed=true;battle.dispose();cancelAnimationFrame(frameId);frameId=0;
+      document.removeEventListener('visibilitychange',onDisplayChange);
+      motionQuery?.removeEventListener('change',onDisplayChange);
+      completeAction();root.replaceChildren();
     }};
   }
   global.CaladorBattleView={mount};

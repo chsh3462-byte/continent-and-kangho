@@ -7,7 +7,7 @@
 .bt-stage canvas{display:block;width:100%;height:auto;image-rendering:pixelated}
 .bt-round,.bt-outcome,.bt-fxtext{position:absolute;pointer-events:none;color:#fff7dc;text-shadow:1px 2px #242521;font-weight:700}
 .bt-round,.bt-outcome{top:12px;padding:4px 8px;background:#182024d9;border:1px solid #9b896964;font-size:12px}
-.bt-round{left:12px}.bt-outcome{right:12px}.bt-fxtext{left:45%;top:56%;font-size:clamp(16px,2.5vw,28px);color:#ffdf9a;letter-spacing:-.04em}
+.bt-round{left:12px}.bt-outcome{right:12px}.bt-fxtext{left:50%;bottom:8px;transform:translateX(-50%);max-width:90%;background:#1a2026d9;border-radius:2px;padding:2px 9px;text-align:center;font-size:clamp(11px,1.2vw,15px);color:#ffdf9a;letter-spacing:-.02em}.bt-fxtext:empty{display:none}
 .bt-leave,.bt-return,.bt-action,.bt-target{font-family:inherit;cursor:pointer;border-radius:3px}
 .bt-leave{border:1px solid #595853;color:#d4c5ad;background:#1d2529;padding:9px 15px;white-space:nowrap}
 .bt-leave:disabled,.bt-action:disabled{cursor:default;opacity:.52}

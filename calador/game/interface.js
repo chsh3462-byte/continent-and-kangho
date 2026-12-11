@@ -7,15 +7,18 @@
   const p=run.player, pr=run.progress, modal=$('panel'), body=$('panelBody');
   let field, atlas, battle, battlePixels, book, section='', noticeTimer;
   if(new URL(location.href).hostname==='calador.local')document.body.classList.add('desktop');
-  // Keep one art pixel an integer number of physical display pixels. The scene
-  // is a camera window into the larger canvas when the display is between scales.
+  // Use whole device pixels where the scene fits. A narrow viewport must still
+  // show the front rank's feet and the back rank's heads in the same shot.
   function snapScene(canvas) {
     const frame=canvas.parentElement;
     function resize() {
       const dpr=window.devicePixelRatio || 1, w=frame.clientWidth, h=frame.clientHeight;
       if(!w || !h)return;
-      const scale=Math.max(1,Math.ceil(Math.max(w*dpr/canvas.width,h*dpr/canvas.height)-1e-6));
-      const width=canvas.width*scale, height=canvas.height*scale;
+      const fit=Math.min(w*dpr/canvas.width,h*dpr/canvas.height);
+      canvas.style.setProperty('--atlas-w',Math.round(canvas.width*fit)/dpr+'px');
+      const nearest=Math.max(1,Math.round(fit));
+      const scale=Math.abs(nearest-fit)<=fit*.055 ? nearest : fit;
+      const width=Math.round(canvas.width*scale), height=Math.round(canvas.height*scale);
       canvas.style.setProperty('--art-w',width/dpr+'px');
       canvas.style.setProperty('--art-h',height/dpr+'px');
       canvas.style.setProperty('--art-x',Math.round((w*dpr-width)/2)/dpr+'px');
@@ -137,7 +140,8 @@
       visit:id=>{visit(id);openPanel('site');}
     });
     else if(key==='map'){
-      const preview=node('canvas','atlas-preview');body.append(preview);
+      const frame=node('div','atlas-frame'),preview=node('canvas','atlas-preview');
+      frame.append(preview);body.append(frame);
       atlas?.destroy();atlas=CaladorField.mount(preview,{site:p.site,job:p.jobId,onTravel:visit});atlas.setMap(true);
       const grid=node('div','site-list');body.append(grid);
       for(const [id,site] of Object.entries(A.SITES)){

@@ -443,6 +443,135 @@
   function paintLandscape(ctx,id) {
     ctx.save();ctx.imageSmoothingEnabled=false;ctx.drawImage(nativeHubArt.get(id)||landscapeCanvas(id),0,0,W,H);ctx.restore();
   }
+  // Native-pixel camera travel. Bleed around the illustration covers the entire excursion.
+  const bleed=12;
+  const depthProfiles={
+    academy:     {horizon:118,tint:'125,158,209',motif:'books',side:1},
+    barracks:    {horizon:104,tint:'235,203,144',motif:'standard',side:-1},
+    altar:       {horizon:111,tint:'178,187,204',motif:'crystals',side:1},
+    forest:      {horizon:108,tint:'133,192,170',motif:'fern',side:-1},
+    tower:       {horizon:122,tint:'156,199,234',motif:'crystals',side:-1},
+    archive:     {horizon:105,tint:'190,118,176',motif:'books',side:-1},
+    graveyard:   {horizon:117,tint:'136,175,164',motif:'stone',side:1},
+    abyss:       {horizon:113,tint:'131,152,214',motif:'crystals',side:-1},
+    shrine:      {horizon:114,tint:'237,205,143',motif:'lamp',side:1},
+    throne:      {horizon:115,tint:'174,140,193',motif:'stone',side:-1},
+    holy:        {horizon:102,tint:'247,216,158',motif:'lamp',side:-1},
+    battlefield: {horizon:101,tint:'198,154,122',motif:'standard',side:1},
+    hideout:     {horizon:113,tint:'189,128,173',motif:'lamp',side:1}
+  };
+  const depthScenes=new Map();
+  function surface(width,height) {
+    const result=document.createElement('canvas');
+    result.width=width;result.height=height;
+    return result;
+  }
+  function groundDepth(y,horizon){
+    const t=Math.max(0,Math.min(1,(y-horizon)/(H-horizon)));
+    return .17+.83*t*t*(3-2*t);
+  }
+  // A few opaque near-camera props cast silhouettes over the moving ground. Nothing is
+  // cut out of the backdrop, so a camera pan cannot uncover a duplicate or a hole.
+  function edgeProp(ctx,profile,site) {
+    const ink='#232931', cool='#474754', bronze='#87694c', gold='#b49a72';
+    ctx.save();
+    ctx.translate(profile.side===1?W:0,H);
+    ctx.scale(-profile.side,1);
+    const footY=-5;
+    if(profile.motif==='books'){
+      poly(ctx,ink,[[-15,3],[-12,-9],[22,-15],[39,-8],[39,-4],[11,4]]);
+      for(const [x,y,w,dye] of [[-4,-7,38,'#735155'],[-8,-11,37,'#534c65'],[-3,-15,30,'#715b4d']]){
+        poly(ctx,ink,[[x,y],[x+w-7,y-4],[x+w,y-1],[x+w,y+3],[x+4,y+7],[x,y+5]]);
+        poly(ctx,dye,[[x,y],[x+w-7,y-3],[x+w-1,y],[x+4,y+5]]);
+        line(ctx,'#b1a18b',x+6,y+5,x+w-2,y+1);
+        line(ctx,'#68594f',x+10,y+4,x+w-5,y+1);
+        rect(ctx,gold,x+9,y+1,3,1);
+      }
+    } else if(profile.motif==='standard'){
+      line(ctx,ink,5,0,16,-49,3);line(ctx,bronze,7,-1,17,-46);
+      poly(ctx,ink,[[17,-55],[20,-46],[15,-45]]);
+      line(ctx,'#a19a85',17,-53,16,-47);
+      poly(ctx,'#603c41',[[17,-45],[33,-41],[29,-37],[35,-33],[23,-35],[15,-34]]);
+      line(ctx,'#ab7a57',17,-44,30,-40);rect(ctx,'#bc9763',21,-40,2,3);
+      line(ctx,ink,0,0,3,-31,2);line(ctx,bronze,2,-26,4,-31);
+    } else if(profile.motif==='crystals'){
+      for(const [x,height,width] of [[1,32,8],[8,22,6],[18,14,5],[25,8,4]]){
+        const y=footY+(x%3);
+        poly(ctx,ink,[[x-width,y],[x-width+1,y-height*.61],[x+1,y-height],[x+width,y-height*.63],[x+width-1,y-2],[x,y+2]]);
+        poly(ctx,mix(site.color,'#313348',.53),[[x-width+2,y-2],[x-width+2,y-height*.6],[x+1,y-height+2],[x+1,y-1]]);
+        poly(ctx,mix(site.color,'#283742',.76),[[x+1,y-height+2],[x+width-1,y-height*.58],[x+width-2,y-3],[x+1,y]]);
+        line(ctx,mix(site.color,'#bbc3c1',.30),x-width+2,y-height*.59,x+1,y-height+2);
+      }
+    } else if(profile.motif==='fern'){
+      for(const [x,dx,height] of [[-6,41,17],[1,23,30],[10,8,23],[-3,8,42],[9,28,9]]){
+        const endX=x+dx,endY=footY-height;
+        line(ctx,'#30443c',x,0,endX,endY);
+        for(let i=1;i<8;i++){
+          const t=i/8,px=x+t*dx,py=t*endY;
+          const span=(1-t)*7+1;
+          poly(ctx,'#344f42',[[px,py],[px-span,py-span-1],[px+1,py-1]]);
+          poly(ctx,i%3?'#426150':'#647a5a',[[px,py],[px+span+2,py-2],[px+3,py-3]]);
+        }
+      }
+    } else if(profile.motif==='lamp'){
+      rect(ctx,ink,-5,-7,20,7);rect(ctx,bronze,-4,-8,17,2);
+      rect(ctx,ink,3,-30,5,23);rect(ctx,bronze,4,-28,1,19);
+      poly(ctx,ink,[[-3,-38],[4,-45],[13,-38],[11,-27],[5,-24],[-1,-28]]);
+      poly(ctx,'#a6744d',[[0,-37],[10,-37],[8,-28],[3,-28]]);
+      rect(ctx,'#ffdf97',2,-36,3,7);rect(ctx,'#bb8a61',7,-36,1,6);
+      rect(ctx,bronze,-2,-39,15,2);rect(ctx,ink,5,-37,1,10);
+      rect(ctx,gold,3,-42,3,1);
+    } else {
+      poly(ctx,ink,[[-9,0],[-8,-25],[-3,-38],[5,-41],[14,-34],[15,-18],[22,-11],[21,-3]]);
+      poly(ctx,cool,[[-6,-4],[-5,-25],[-1,-36],[5,-38],[10,-32],[10,-9]]);
+      line(ctx,'#78737a',-2,-35,5,-38);line(ctx,'#6a6871',5,-28,2,-18);
+      line(ctx,ink,5,-28,4,-20);line(ctx,ink,4,-20,7,-18);
+      rect(ctx,'#8b827e',4,-32,2,1);
+    }
+    ctx.restore();
+  }
+  function depthScene(site){
+    const image=nativeHubArt.get(site.id)||landscapeCanvas(site.id);
+    const cached=depthScenes.get(site.id);
+    if(cached?.image===image)return cached;
+    const profile=depthProfiles[site.id];
+    const back=surface(W+2*bleed,H+2*bleed), far=back.getContext('2d');
+    far.imageSmoothingEnabled=false;far.drawImage(image,0,0,back.width,back.height);
+    const haze=far.createLinearGradient(0,0,0,profile.horizon+bleed+40);
+    haze.addColorStop(0,'rgba('+profile.tint+',0.035)');
+    haze.addColorStop(.70,'rgba('+profile.tint+',0.105)');
+    haze.addColorStop(1,'rgba('+profile.tint+',0)');
+    far.fillStyle=haze;far.fillRect(0,0,back.width,back.height);
+    const near=surface(W+2*bleed,H+2*bleed), front=near.getContext('2d');
+    front.translate(bleed,bleed);edgeProp(front,profile,site);
+    const result={image,back,near,profile};
+    depthScenes.set(site.id,result);
+    return result;
+  }
+  function paintDepthGround(c,scene,camera){
+    // Quantize camera displacement, not world depth. Adjacent rows with the same
+    // displacement can be drawn together; every destination row is covered exactly once.
+    let prevX=0,prevY=0,first=0;
+    for(let y=0;y<=H;y++){
+      const d=groundDepth(y,scene.profile.horizon);
+      const dx=Math.round(camera.x*d),dy=Math.round(camera.y*d);
+      if(y>0 && (y===H||dx!==prevX||dy!==prevY)){
+        c.drawImage(scene.back,bleed-prevX,bleed+first-prevY,W,y-first,0,first,W,y-first);
+        first=y;
+      }
+      prevX=dx;prevY=dy;
+    }
+  }
+  function depthActor(c,buffer,job,x,y,horizon,camera,opts,figureScale=1){
+    const d=groundDepth(y,horizon);
+    const scale=(.63+.64*d)*figureScale;
+    const side=buffer.width,base=88,center=side/2;
+    const g=buffer.getContext('2d');g.clearRect(0,0,side,side);
+    drawActor(g,job,center,base,opts);
+    const size=Math.round(side*scale);
+    const footX=Math.round(x+camera.x*d),footY=Math.round(y+camera.y*d);
+    c.drawImage(buffer,footX-Math.round(center*size/side),footY-Math.round(base*size/side),size,size);
+  }
   function drawActor(ctx,job,x,y,opts) {window.CaladorActors.draw(ctx,job,x,y,opts);}
   function path(c,a,b,color,step=3) {
     const dx=b.mx-a.mx,dy=b.my-a.my,n=Math.ceil(Math.hypot(dx,dy)/step);
@@ -499,14 +628,23 @@
   function atlasView(c,site,highlight){
     if(!continent && !atlas)atlas=atlasBase();
     c.drawImage(continent||atlas,0,0,W,H);
-    if(continent)rect(c,'rgba(19,34,37,.20)',0,0,W,H);
+    const veil=c.createLinearGradient(0,0,0,H);
+    veil.addColorStop(0,'rgba(184,202,198,.22)');
+    veil.addColorStop(.35,'rgba(57,77,73,.12)');
+    veil.addColorStop(1,'rgba(20,33,36,.25)');
+    c.fillStyle=veil;c.fillRect(0,0,W,H);
     mapOverlay(c);
     c.font='bold 8px "Malgun Gothic",sans-serif';c.textAlign='center';c.textBaseline='middle';
     for(const node of sites){
       const current=node.id===site.id, focused=node.id===highlight;
-      if(focused) {oval(c,'#d3bb79',node.mx,node.my,7,7);oval(c,'#4b665f',node.mx,node.my,6,6);}
-      poly(c,current?'#ffe4a4':'#263f45',[[node.mx,node.my-4],[node.mx+4,node.my],[node.mx,node.my+4],[node.mx-4,node.my]]);
-      rect(c,current?'#815c44':node.color,node.mx-1,node.my-1,3,3);
+      const x=node.mx,y=node.my,height=4+Math.round(y/H*3)+(focused?2:0);
+      oval(c,'rgba(22,24,28,.56)',x+3,y+1,4+(current?2:0),2);
+      if(focused){oval(c,'#baa46b',x,y,6,2);oval(c,'#586256',x,y,4,1);}
+      line(c,'#283337',x+1,y-height,x+1,y);line(c,'#dac398',x,y-height,x,y);
+      const top=y-height;
+      poly(c,'#2c3739',[[x,top-4],[x+5,top],[x,top+4],[x-5,top]]);
+      poly(c,current?'#ffeab0':node.color,[[x,top-3],[x,top+2],[x-3,top]]);
+      poly(c,current?'#b98655':mix(node.color,'#30383c',.47),[[x,top-3],[x+4,top],[x,top+2]]);
       const width=Math.ceil(c.measureText(node.name).width)+6;
       rect(c,current?'#3a4b47':'rgba(36,56,57,.9)',node.mx-width/2,node.my+6,width,12);
       c.fillStyle=current?'#ffe7af':'#ebe6d2';c.fillText(node.name,node.mx,node.my+12);
@@ -519,21 +657,46 @@
     canvas.width=W;canvas.height=H;canvas.style.imageRendering='pixelated';
     canvas.tabIndex=0; canvas.setAttribute('role','button');canvas.style.cursor='pointer';
     const motion=window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const actorBuffer=surface(112,112),camera={x:0,y:0};
+    let aimX=0,aimY=0,hovering=false,previousMs=0,entryStart=null;
+    const entryDuration=940;
     function label(){canvas.setAttribute('aria-label',map?'대륙 지도. 방향키로 거점을 선택하고 Enter로 이동합니다. Escape로 닫습니다.':site.name+'. 선택하면 거점 활동을 엽니다. M 키로 대륙 지도를 열 수 있습니다.');}
-    function paint(ms=0){
+    function paint(ms=performance.now()){
       c.imageSmoothingEnabled=false;
       if(map){atlasView(c,site,highlight);return;}
-      paintLandscape(c,site.id);
-      const t=motion?.matches?0:ms/1000;
+      const reduced=!!motion?.matches,t=reduced?0:ms/1000;
+      if(reduced){camera.x=0;camera.y=0;entryStart=null;}
+      else {
+        const dt=Math.min(.08,Math.max(0,(ms-previousMs)/1000));
+        const ease=1-Math.exp(-dt*6);
+        const targetX=hovering?aimX:-1.9*Math.sin(t*.34);
+        const targetY=hovering?aimY:.9*Math.sin(t*.23);
+        camera.x+=(targetX-camera.x)*ease;camera.y+=(targetY-camera.y)*ease;
+      }
+      previousMs=ms;
+      const scene=depthScene(site), horizon=scene.profile.horizon;
+      paintDepthGround(c,scene,camera);
       const teacher=['fort','basilica','war'].includes(site.kind)?'knight':(site.kind==='forest'?'spirit':site.kind==='rift'?'warlock':'mage');
-      drawActor(c,teacher,313,170,{facing:'left',frame:(Math.floor(t/1.5)%2)*.6,spiritGrade:0});
-      drawActor(c,job,214,198,{facing:'right',frame:(Math.floor(t)%2)*.56,spiritGrade});
-      // Motions are purely ambient. Players choose every travel and interaction explicitly.
+      // Geometric feet and cast shadows share the same ground transform; figures are
+      // sorted back to front and shrink towards the vanishing line.
+      depthActor(c,actorBuffer,teacher,306,161,horizon,camera,{facing:'left',pose:'idle',timeMs:t*1000+710,reducedMotion:reduced,spiritGrade:0});
+      const progress=entryStart===null?1:Math.max(0,Math.min(1,(ms-entryStart)/entryDuration));
+      const walking=progress<1;
+      if(!walking)entryStart=null;
+      // Two full gait cycles plant four feet along the diagonal path into the square.
+      const approach=1-progress;
+      depthActor(c,actorBuffer,job,206-approach*36,198-approach*10,horizon,camera,{
+        facing:'right',pose:walking?'walk':'idle',frame:walking?(progress*2)%1:undefined,
+        timeMs:t*1000,reducedMotion:reduced,spiritGrade
+      },1.2);
       for(let i=0;i<12;i++){
-        const x=26+i*37+Math.sin(t*.42+i*1.7)*4,y=119+(i*17)%59+Math.cos(t*.5+i)*3;
+        const depth=.18+i*.06;
+        const x=26+i*37+Math.sin(t*.42+i*1.7)*4+camera.x*depth;
+        const y=105+(i*17)%84+Math.cos(t*.5+i)*3+camera.y*depth;
         if((i+Math.floor(t*1.2))%4!==0)continue;
         rect(c,i%2?site.color:'#f7dfa2',x,y,1,1);
       }
+      c.drawImage(scene.near,Math.round(camera.x*1.35)-bleed,Math.round(camera.y*1.35)-bleed);
     }
     function requestArtwork(){
       if(map) {
@@ -550,14 +713,20 @@
     }
     function loop(ms){
       if(disposed)return;
-      if(!map && !document.hidden && ms-lastDraw>=140){paint(ms);lastDraw=ms;}
+      if(!map && !document.hidden && ms-lastDraw>=32){paint(ms);lastDraw=ms;}
       frameRequest=requestAnimationFrame(loop);
     }
     function stopLoop(){if(frameRequest!==null)cancelAnimationFrame(frameRequest);frameRequest=null;}
     function startLoop(){stopLoop();if(!disposed && visible && !map && !document.hidden && !motion?.matches)frameRequest=requestAnimationFrame(loop);}
-    function setMap(value){map=Boolean(value);canvas.dataset.atlas=String(map);highlight=site.id;label();paint();requestArtwork();startLoop();}
+    function setMap(value){
+      map=Boolean(value);canvas.dataset.atlas=String(map);highlight=site.id;
+      if(map)entryStart=null;
+      hovering=false;camera.x=0;camera.y=0;previousMs=performance.now();
+      label();paint();requestArtwork();startLoop();
+    }
     function setSite(id){
       const next=locations.get(id);if(!next)return false;
+      entryStart=next.id!==site.id && !map && !motion?.matches?performance.now():null;
       site=next;setMap(false);return true;
     }
     function choose(id){if(setSite(id))options.onTravel?.(id);}
@@ -579,7 +748,16 @@
       if(!map){options.onInteract?.(site.id);return;}
       const node=hit(e);if(node)choose(node.id);
     }
-    function hover(e){if(!map)return;const node=hit(e);if(node && node.id!==highlight){highlight=node.id;paint();}}
+    function hover(e){
+      if(map){const node=hit(e);if(node && node.id!==highlight){highlight=node.id;paint();}return;}
+      if(motion?.matches || e.pointerType==='touch')return;
+      const bounds=canvas.getBoundingClientRect();
+      if(!bounds.width || !bounds.height)return;
+      hovering=true;
+      aimX=(.5-(e.clientX-bounds.left)/bounds.width)*14;
+      aimY=(.5-(e.clientY-bounds.top)/bounds.height)*7;
+    }
+    function leave(){hovering=false;}
     function keyboard(e){
       if((e.key==='m'||e.key==='M') && !e.altKey && !e.ctrlKey){e.preventDefault();setMap(!map);return;}
       if(!map){if(e.key==='Enter'||e.key===' '){e.preventDefault();options.onInteract?.(site.id);}return;}
@@ -596,7 +774,7 @@
       if(next){highlight=next.id;canvas.setAttribute('aria-label',next.name+' 선택됨. Enter로 이동합니다.');paint();}
     }
     function resume(){paint();startLoop();}
-    canvas.addEventListener('click',pointer);canvas.addEventListener('pointermove',hover);canvas.addEventListener('keydown',keyboard);
+    canvas.addEventListener('click',pointer);canvas.addEventListener('pointermove',hover);canvas.addEventListener('pointerleave',leave);canvas.addEventListener('keydown',keyboard);
     document.addEventListener('visibilitychange',resume);motion?.addEventListener?.('change',resume);
     const observer=window.IntersectionObserver ? new IntersectionObserver(entries=>{
       visible=entries[0]?.isIntersecting??false;startLoop();
@@ -607,7 +785,7 @@
       setMap,setSite,
       setJob(id,grade){job=id;spiritGrade=grade;paint();},
       get site(){return site.id;},get isMap(){return map;},
-      destroy(){disposed=true;stopLoop();observer?.disconnect();canvas.removeEventListener('click',pointer);canvas.removeEventListener('pointermove',hover);canvas.removeEventListener('keydown',keyboard);document.removeEventListener('visibilitychange',resume);motion?.removeEventListener?.('change',resume);}
+      destroy(){disposed=true;stopLoop();observer?.disconnect();canvas.removeEventListener('click',pointer);canvas.removeEventListener('pointermove',hover);canvas.removeEventListener('pointerleave',leave);canvas.removeEventListener('keydown',keyboard);document.removeEventListener('visibilitychange',resume);motion?.removeEventListener?.('change',resume);}
     };
   }
   window.CaladorField=Object.freeze({sites:Object.freeze(sites),mount,paintLandscape,drawActor,width:W,height:H});
