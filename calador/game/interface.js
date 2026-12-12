@@ -137,7 +137,7 @@
       const guide=node('div','quest-guide'),art=node('span','quest-guide-art'),copy=node('div');
       const background=['guild','darkSanctum'].includes(p.site)?'game/art/hubs/'+p.site+'.webp':
         CaladorScenery.url((CaladorWorld.zones.find(z=>z.siteId===p.site)||CaladorWorld.zones[0]).id);
-      guide.style.setProperty('--guide-scene','url("'+background+'")');
+      guide.style.setProperty('--guide-scene','url("'+new URL(background,document.baseURI).href+'")');
       art.setAttribute('aria-hidden','true');
       art.style.backgroundImage='url("game/art/npcs/'+p.site+'.webp")';
       copy.append(node('small','',A.SITES[p.site].name+' · '+resident.role),
