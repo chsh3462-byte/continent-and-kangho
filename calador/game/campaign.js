@@ -166,8 +166,8 @@
       if(target && !target.parents.includes(s.rank))return [];
       const min=target?.level || trial.level || 1;
       let reason=s.level<min?'Lv.'+min+' 필요':'';
-      if(trial.needs && !s.worldTrials.includes(trial.needs))reason='먼저 시험 독약을 제조하세요.';
-      if(target && Object.entries(target.metrics).some(([k,n])=>s.thiefRecord[k]<n))reason=run.progress.condition(trial.target);
+      if(!reason && trial.needs && !s.worldTrials.includes(trial.needs))reason='먼저 시험 독약을 제조하세요.';
+      if(!reason && target && Object.entries(target.metrics).some(([k,n])=>s.thiefRecord[k]<n))reason=run.progress.condition(trial.target);
       return [{id,name:trial.name,goal:trial.goal,ready:!reason,reason,repeat:!!trial.repeat}];
     });
   }

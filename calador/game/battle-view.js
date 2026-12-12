@@ -9,13 +9,64 @@
     return n;
   }
   function button(text,cl) {const n=el('button',cl,text);n.type='button';return n;}
-  function meter(label,now,max,kind) {
-    const wrap=el('div','bt-meter '+kind);
-    const head=el('div','bt-meterlabel');
-    head.append(el('span','',label),el('b','',now+' / '+max));
-    const track=el('div','bt-track'), fill=el('i');
-    fill.style.width=(max?Math.min(100,100*now/max):0)+'%';track.append(fill);
-    wrap.append(head,track);return wrap;
+  const glyphs={
+    blade:['.........23','........233','.......233.','......233..','.....233...','1...233....','.1.233.....','..222......','..12.1.....','.12...1....','22.........'],
+    shield:['....232....','..2223222..','.122333221.','.123333221.','.123332221.','.122322211.','..1222211..','..1222211..','...12211...','....121....','.....1.....'],
+    burst:['.....2.....','.....3.....','..2..3..2..','...22322...','....232....','23333333332','....232....','...22322...','..2..3..2..','.....3.....','.....2.....'],
+    rune:['.....3.....','....232....','...2.3.2...','..2..3..2..','.2..232..2.','2..23332..2','.2..232..2.','..2..3..2..','...2.3.2...','....232....','.....3.....'],
+    veil:['...........','...........','...22222...','.22223222..','22.2323.22.','.2.2323..22','..22232222.','...222222..','...........','...........','...........'],
+    fang:['........23.','.......233.','.......233.','......233..','......232..','.1...232...','..12232....','...222.....','..12..1....','.12........','21.........'],
+    vial:['....2222...','.....23....','.....22....','....2332...','...2...22..','..22....22.','.122222221.','.123333221.','.122222221.','..1222221..','...11111...'],
+    crest:['.....3.....','..2..3..2..','..1223221..','..1223221..','...22322...','....232....','.....3.....','..2223222..','...12321...','....121....','.....2.....'],
+    target:['..22...22..','.2.......2.','2....2....2','.....2.....','...........','..22.3.22..','...........','.....2.....','2....2....2','.2.......2.','..22...22..'],
+    coin:['....222....','..2223222..','.122222321.','.123332221.','12322322221','12222322221','12222322221','.122333221.','.122222211.','..1222211..','....111....'],
+  };
+  const glyphCache=new Map();
+  function glyph(kind){
+    if(!glyphCache.has(kind)){
+      const cv=document.createElement('canvas');cv.width=cv.height=11;const ctx=cv.getContext('2d');
+      (glyphs[kind]||glyphs.rune).forEach((row,y)=>[...row].forEach((v,x)=>{
+        if(v!=='.'){ctx.fillStyle=['','#8c6944','#dbb878','#fff0bb'][Number(v)];ctx.fillRect(x,y,1,1);}
+      }));
+      glyphCache.set(kind,cv.toDataURL());
+    }
+    const img=el('img','bt-glyph');img.src=glyphCache.get(kind);img.alt='';img.setAttribute('aria-hidden','true');return img;
+  }
+  function actionGlyph(a) {
+    if(a.ult)return 'burst';
+    if(a.id==='guard'||a.defensive)return 'shield';
+    if(a.id==='basic')return 'blade';
+    if(a.thiefStyle==='poison'||a.thiefStyle==='bleed')return 'vial';
+    if(['stealth','decoy','evade'].includes(a.thiefStyle))return 'veil';
+    if(a.thiefStyle)return 'fang';
+    if(a.heal||a.mana||a.buffs||a.self)return 'crest';
+    return a.category||a.detonate?'rune':'blade';
+  }
+  function writeText(node,value){if(node.textContent!==value)node.textContent=value;}
+  function orderChildren(parent,next){
+    for(let i=0;i<next.length;i++)if(parent.children[i]!==next[i])parent.insertBefore(next[i],parent.children[i]||null);
+    while(parent.children.length>next.length)parent.lastElementChild.remove();
+  }
+  function meter(kind) {
+    const wrap=el('div','bt-meter '+kind),head=el('div','bt-meterlabel');
+    const name=el('span'),value=el('b'),track=el('div','bt-track'),fill=el('i'),delta=el('em','bt-delta');
+    delta.setAttribute('aria-hidden','true');head.append(name,value,delta);track.append(fill);wrap.append(head,track);
+    wrap.setAttribute('role','meter');wrap.setAttribute('aria-valuemin','0');
+    let previous=null,flash=null;
+    return {wrap,update(label,now,max,reduced){
+      writeText(name,label);writeText(value,now+' / '+max);
+      wrap.setAttribute('aria-label',label);wrap.setAttribute('aria-valuenow',String(now));wrap.setAttribute('aria-valuemax',String(max));
+      const pct=max?clamp(100*now/max,0,100):0;
+      fill.style.width=pct+'%';wrap.dataset.low=String(kind==='hp'&&pct<=25);wrap.dataset.full=String(kind==='ult'&&pct>=100);
+      if(previous!==null && now!==previous){
+        flash?.cancel();const diff=now-previous;
+        if(!reduced && delta.animate){
+          delta.textContent=(diff>0?'+':'−')+Math.abs(diff);delta.dataset.gain=String(diff>0);
+          flash=delta.animate([{opacity:0,transform:'translateY(3px)'},{opacity:1,transform:'none',offset:.18},{opacity:1,offset:.70},{opacity:0,transform:'translateY(-4px)'}],{duration:760,easing:'ease-out'});
+        }
+      }
+      previous=now;
+    }};
   }
   function targetSprite(enemy) {
     const tags=enemy.raceTags || [], name=enemy.name || '';
@@ -167,25 +218,38 @@
   function mount(root,options={}) {
     if(!root) throw new Error('전투 화면을 열 위치가 필요합니다.');
     const wrap=el('div','bt-wrap');
-    const header=el('div','bt-heading'), title=el('div');
+    const header=el('header','bt-heading'), title=el('div','bt-encounter-title');
     title.append(el('p','bt-kicker','전투 기록'),el('h1','',options.encounter?.name || '훈련 전투'));
-    const exit=button('전투에서 철수','bt-leave');header.append(title,exit);
+    const herald=el('span','bt-herald');herald.append(glyph('blade'));
+    const exit=button('전투에서 철수','bt-leave');header.append(herald,title,exit);
     const layout=el('div','bt-grid'), left=el('div','bt-left'), board=el('div','bt-stage');
+    const fieldCard=el('div','bt-fieldcard'),commandCard=el('section','bt-commandcard');
     const canvas=el('canvas');canvas.width=W;canvas.height=H;canvas.setAttribute('aria-label','아군과 적군이 대치한 전투 필드');
     const c=canvas.getContext('2d');c.imageSmoothingEnabled=false;
     const roundTag=el('span','bt-round'),selectedTag=el('span','bt-outcome');
     const fxText=el('span','bt-fxtext');fxText.setAttribute('aria-hidden','true');
     board.append(canvas,roundTag,selectedTag,fxText);
-    const targetsBox=el('div','bt-targets');
+    const targetsBox=el('div','bt-targets');targetsBox.setAttribute('role','group');targetsBox.setAttribute('aria-label','상대 선택');
     const commandHead=el('div','bt-commandhead');const turnText=el('h2','', '행동 선택');
     const commandNote=el('span','bt-sub');commandHead.append(turnText,commandNote);
     const buttons=el('div','bt-commands'), help=el('p','bt-help');
     help.setAttribute('aria-live','polite');
-    left.append(board,targetsBox,commandHead,buttons,help);
-    const right=el('aside','bt-aside'), actorPanel=el('section','bt-panel'), logPanel=el('section','bt-panel');
+    const rewards=el('div','bt-rewards');rewards.hidden=true;
+    fieldCard.append(board,targetsBox);commandCard.append(commandHead,rewards,buttons,help);left.append(fieldCard,commandCard);
+    const right=el('aside','bt-aside'), actorPanel=el('section','bt-panel bt-hero'), logPanel=el('section','bt-panel bt-journal');
+    const identity=el('div','bt-identity'),portraitFrame=el('span','bt-portrait'),portrait=el('img');
+    const identityText=el('div'),jobName=el('p','bt-kicker'),heroName=el('h2');
+    portrait.alt='';portrait.width=60;portrait.height=60;portrait.onerror=()=>portrait.hidden=true;
+    portraitFrame.append(portrait);identityText.append(jobName,heroName);identity.append(portraitFrame,identityText);
+    const meterBox=el('div','bt-resources'),meterViews=new Map(),comboRow=el('div','bt-comborow'),comboPips=el('span','bt-combo');
+    comboRow.append(el('span','','대상 약점 표식'),comboPips);
+    for(let i=0;i<5;i++){const pip=el('i');pip.setAttribute('aria-hidden','true');comboPips.append(pip);}
+    const rogueState=el('small','bt-status bt-rogue-state'),phaseState=el('small','bt-status'),extraState=el('small','bt-status');
+    actorPanel.append(identity,meterBox,comboRow,rogueState,phaseState,extraState);
     const logTitle=el('h2','','전투 일지'), logList=el('ol','bt-log');
     const actionReport=el('p','bt-thief-report');actionReport.setAttribute('role','status');actionReport.hidden=true;
-    logList.setAttribute('aria-label','최근 전투 기록');logPanel.append(logTitle,actionReport,logList);
+    logList.setAttribute('aria-label','최근 전투 기록');logList.setAttribute('aria-live','polite');logList.setAttribute('aria-relevant','additions');
+    logPanel.append(logTitle,actionReport,logList);
     right.append(actorPanel,logPanel); layout.append(left,right);wrap.append(header,layout);root.replaceChildren(wrap);
     const landscape=document.createElement('canvas');landscape.width=W;landscape.height=H;
     const bg=landscape.getContext('2d');
@@ -203,6 +267,8 @@
     const motionQuery=global.matchMedia?.('(prefers-reduced-motion: reduce)');
     const reduced=()=>Boolean(motionQuery?.matches);
     const art=new Map(), requested=new Set(), rigs=new WeakMap();
+    const targetViews=new Map(),actionViews=new Map();
+    let logSignature='',pendingFocus='',rewardShown='',lastReady=false;
     let cutinPortrait=null;
     const zone=options.encounter?.zoneId;
     if(typeof zone==='string' && /^\d+-\d+$/.test(zone)) loadArt('game/art/zones/'+zone+'.webp').then(img=>{
@@ -221,7 +287,11 @@
         sprite=document.createElement('canvas');sprite.width=sw;sprite.height=sh;
         global.CaladorBestiary.draw(sprite.getContext('2d'),id,Math.round(sw/2),sh,{width:sw,height:sh});
       }
-      if(sprite && !disposed) {art.set(id,sprite);scene();}
+      if(sprite && !disposed) {
+        art.set(id,sprite);
+        for(const item of targetViews.values())if(item.artId===id)paintTargetPortrait(item);
+        scene();
+      }
     }
     for(const unit of options.encounter?.enemies || []) ensureArt(unit.monsterId,unit.isBoss || unit.rank==='boss');
     function position(id) {
@@ -629,6 +699,7 @@
     }
     function onDisplayChange() {
       cancelAnimationFrame(frameId);frameId=0;lastTime=null;
+      if(reduced() || document.hidden)for(const effect of wrap.getAnimations?.({subtree:true})||[])effect.cancel();
       if(document.hidden || reduced())completeAction();
       scene();schedule();
     }
@@ -655,86 +726,175 @@
           if(reduced()){actionReport.textContent=report;actionReport.hidden=false;}
         }
         anim={event,style,destinations,revive,steps,done,report,timeline,hitMs:0,hitStart:reduced()?0:steps[0][1]+steps[1][1],stage:steps[0][0],p:0,elapsed:0,duration:steps.reduce((n,s)=>n+s[1],0)};
-        fxText.textContent=event.action;lastTime=performance.now();scene();schedule();
+        fxText.dataset.side=event.source==='hero'?'ally':'enemy';fxText.dataset.ultimate=String(!!event.ultimate);
+        fxText.textContent=event.action;
+        if(!reduced())fxText.animate?.([{opacity:.2},{opacity:1}],{duration:110,easing:'ease-out'});
+        lastTime=performance.now();scene();schedule();
       });
     }
+    function paintTargetPortrait(item){
+      const sprite=art.get(item.artId);if(!sprite)return;
+      const ctx=item.image.getContext('2d');
+      const k=Math.min(40/sprite.width,39/sprite.height),w=Math.max(1,Math.round(sprite.width*k)),h=Math.max(1,Math.round(sprite.height*k));
+      ctx.clearRect(0,0,44,44);ctx.imageSmoothingEnabled=false;ctx.drawImage(sprite,Math.round((44-w)/2),Math.round((44-h)/2),w,h);
+      item.frame.dataset.loaded='true';
+    }
+    function updateTargets(s,active){
+      const present=s.enemies.filter(e=>!e.withdrawn),keys=new Set(present.map(e=>e.id)),nodes=[];
+      targetsBox.dataset.count=String(present.length);
+      for(const enemy of present){
+        const artId=enemy.monsterId||(enemy.conjured?'z6-3-n1':'');
+        let v=targetViews.get(enemy.id);
+        if(!v){
+          const node=button('','bt-target'),frame=el('span','bt-target-face'),image=el('canvas');
+          image.width=image.height=44;image.setAttribute('aria-hidden','true');frame.append(glyph('target'),image);
+          const copy=el('span','bt-target-copy'),name=el('strong'),detail=el('small','bt-rank'),stacks=el('small','bt-stacks');
+          const hp=el('span','bt-target-hp'),rail=el('i','bt-target-rail');
+          copy.append(name,detail,stacks);node.append(frame,copy,hp,rail);node.dataset.target=enemy.id;
+          node.onclick=()=>{if(!node.disabled){selected=enemy.id;refresh();}};
+          v={node,frame,image,name,detail,stacks,hp,rail,artId,lastStacks:''};
+          targetViews.set(enemy.id,v);paintTargetPortrait(v);
+        }else if(artId!==v.artId){
+          v.artId=artId;delete v.frame.dataset.loaded;v.image.getContext('2d').clearRect(0,0,44,44);paintTargetPortrait(v);
+        }
+        v.node.disabled=!enemy.hp||!active;v.node.dataset.defeated=String(!enemy.hp);
+        v.node.setAttribute('aria-pressed',String(enemy.id===selected));
+        writeText(v.name,enemy.name);writeText(v.detail,[enemy.row?'후열':'전열',ranked[enemy.rank]||'',labels[enemy.element]||enemy.element||'',enemy.phase?enemy.phase+'페이즈':''].filter(Boolean).join(' · '));
+        writeText(v.hp,enemy.hp+' / '+enemy.maxHp);v.rail.style.width=(100*enemy.hp/enemy.maxHp)+'%';
+        const stacks=isThief(s.hero)?stackTypes.filter(([key])=>enemy[key]>0):[];
+        const signature=stacks.map(([key])=>key+enemy[key]).join('|');
+        if(v.lastStacks!==signature){
+          v.stacks.replaceChildren(...stacks.map(([id,label])=>el('span','bt-stack '+id,label+' '+enemy[id])));
+          v.lastStacks=signature;
+        }
+        nodes.push(v.node);
+      }
+      for(const key of targetViews.keys())if(!keys.has(key))targetViews.delete(key);
+      orderChildren(targetsBox,nodes);
+    }
+    function updateVitals(s){
+      const h=s.hero,rogue=isThief(h),gauges=[];
+      function gauge(id,label,now,max,kind=id) {
+        if(!meterViews.has(id))meterViews.set(id,meter(kind));
+        const v=meterViews.get(id);v.update(label,now,max,reduced());gauges.push(v.wrap);
+      }
+      if(portrait.dataset.job!==h.jobId){
+        portrait.dataset.job=h.jobId;portrait.hidden=false;portrait.src='game/art/portraits/'+encodeURIComponent(h.jobId)+'.webp';
+      }
+      writeText(jobName,global.CaladorCombat.jobs[h.jobId].name);writeText(heroName,h.name||'모험가');
+      jobName.hidden=jobName.textContent===heroName.textContent;
+      gauge('hp','체력',h.hp,h.maxHp);
+      if(h.maxMp)gauge('mp','마나',h.mp,h.maxMp);
+      else if(rogue)gauge('energy','기력',h.energy,h.maxEnergy||100);
+      else gauge('power',h.jobId==='dullahan'?'마기':'신성력',h.power,100,'mp');
+      gauge('ult','궁극기 '+battle.gauge()+'%',h.ult,h.ultCost);
+      if(h.phase===3 && h.head)gauge('head','후방 머리',h.head.hp,h.head.maxHp,'hp');
+      orderChildren(meterBox,gauges);
+      comboRow.hidden=!rogue;
+      if(rogue) {
+        const aim=s.enemies.find(e=>e.id===selected),count=Math.min(5,Math.max(0,aim?.markStacks||0));
+        comboPips.setAttribute('aria-label',count+' / 5');comboPips.title=(aim?.name||'대상')+' · '+count+' / 5';
+        [...comboPips.children].forEach((dot,i)=>dot.classList.toggle('filled',i<count));
+      }
+      const state=[h.isStealthed?'은신'+(h.stealthTurns?' '+h.stealthTurns+'턴':''):'',h.cloneCount?'분신 '+h.cloneCount+'체':''].filter(Boolean);
+      const extra=[h.shield?'보호막 '+h.shield:'',h.temp?'임시 스탯 +'+h.temp:'',h.runes?.length?'각인 '+h.runes.length:'',
+        h.jobId==='spirit'?'계약 정령 '+h.spiritGrade+'등급':''].filter(Boolean);
+      const phase=h.phase===3&&h.head?'본체 무적 · 재사용 즉시 '+h.noCooldownTurns+'턴':h.phase===2?'2단계 · 방어 0 · 행동 최우선':'';
+      for(const [node,txt] of [[rogueState,state.join(' · ')],[phaseState,phase],[extraState,extra.join(' · ')]]){writeText(node,txt);node.hidden=!txt;}
+    }
+    function updateLog(lines){
+      const text=lines.slice(-5).reverse(),signature=JSON.stringify(text);
+      logPanel.hidden=!text.length && actionReport.hidden;
+      if(signature===logSignature)return;
+      const available=[...logList.children];
+      const nodes=text.map(line=>{
+        const i=available.findIndex(n=>n.textContent===line);if(i>=0)return available.splice(i,1)[0];
+        return el('li','',line);
+      });
+      orderChildren(logList,nodes);logSignature=signature;
+    }
+    function updateCommands(h,active){
+      const cmds=battle.commands(),nodes=[];
+      for(const a of cmds){
+        let v=actionViews.get(a.id);
+        if(!v){
+          const node=button('','bt-action'+(a.ult?' bt-ultimate':'')),name=el('strong'),hint=el('small');
+          const badge=el('span','bt-action-sigil'),copy=el('span','bt-action-copy');
+          if(a.spell && global.CaladorSpellIcons){node.classList.add('bt-spell');badge.append(global.CaladorSpellIcons.icon(a.id,26));}
+          else badge.append(glyph(actionGlyph(a)));
+          copy.append(name,hint);node.append(badge,copy);node.dataset.action=a.id;
+          v={node,name,hint,description:''};actionViews.set(a.id,v);
+          node.onfocus=node.onmouseenter=()=>{if(v.description)writeText(help,v.description);};
+          node.onclick=e=>{
+            if(node.disabled)return;
+            if(e.detail===0)pendingFocus=a.id;
+            battle.act(a.id,selected);
+          };
+        }
+        v.node.disabled=!active||!a.enabled;v.node.dataset.ready=String(a.ult && a.enabled);
+        v.description=a.description||'';v.node.title=v.description;
+        const sub=a.reason||(a.mpCost?'MP '+a.mpCost:a.energyCost?(isThief(h)?'기력 ':a.holy?'신성력 ':'마기 ')+a.energyCost:
+          a.ult?'100% 충전':a.cd?'재사용 '+a.cd+'턴':a.id==='guard'?'피해 48% 경감':a.id==='basic'?(isThief(h)?'기력 +15':'충전 +20'):a.charge?'충전 +'+a.charge:'');
+        writeText(v.name,a.name);writeText(v.hint,sub);nodes.push(v.node);
+      }
+      orderChildren(buttons,nodes);
+      if(active && pendingFocus){
+        if(document.activeElement===document.body || buttons.contains(document.activeElement)){
+          (actionViews.get(pendingFocus)?.node.matches(':enabled')?actionViews.get(pendingFocus).node:buttons.querySelector(':enabled'))?.focus({preventScroll:true});
+        }
+        pendingFocus='';
+      }
+    }
+    function showResult(s){
+      if(rewardShown===s.outcome)return;
+      rewardShown=s.outcome;
+      const result=battle.result(),enc=options.encounter||{};
+      writeText(turnText,outcomeNames[s.outcome]);commandNote.textContent='';help.textContent='';
+      if(s.outcome==='victory' && !enc.trainingId){
+        const kills=result.stats?.kills||[],peaceful=result.stats?.dragonChoice==='contract';
+        const earned=kills.reduce((n,k)=>n+(Number(k.exp)||0),0);
+        const xp=options.player?.levelLocked?0:peaceful?earned:result.xp;
+        const gold=peaceful?Math.round(earned*.16):result.gold;
+        const entries=[['경험치',xp,'crest'],['골드',gold,'coin']];
+        for(const [label,n,icon] of entries) {
+          const cell=el('div','bt-reward'),text=el('div');text.append(el('small','',label),el('b','','+'+n));cell.append(glyph(icon),text);rewards.append(cell);
+        }
+        rewards.hidden=false;
+      }
+      const back=button('거점으로 돌아가기  →','bt-return');
+      back.onclick=()=>{if(finished)return;finished=true;options.onFinish?.(battle.result());};
+      buttons.replaceChildren(back);if(pendingFocus){back.focus({preventScroll:true});pendingFocus='';}
+    }
+    targetsBox.onkeydown=e=>{
+      if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+      const choices=[...targetsBox.querySelectorAll('button:enabled')],index=choices.indexOf(document.activeElement);
+      if(index<0)return;
+      e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?choices.length-1:(index+(e.key==='ArrowRight'?1:-1)+choices.length)%choices.length;
+      choices[next].click();choices[next].focus({preventScroll:true});
+    };
     function refresh() {
-      if(!battle || disposed) return;
-      const s=battle.state,h=s.hero,active=s.phase==='INPUT_WAIT' && !battle.busy;
-      if(s.phase==='ACTION_RESOLVE') {
+      if(!battle||disposed)return;
+      const s=battle.state,h=s.hero,active=s.phase==='INPUT_WAIT'&&!battle.busy;
+      if(s.phase==='ACTION_RESOLVE'){
         const enemy=s.enemies.find(e=>e.id===s.activeId);
         beforeAction={health:healthSnapshot(s),commands:enemy?[battle.intent(enemy,false)]:battle.commands()};
       }
-      if(!s.enemies.some(e=>e.id===selected && e.hp)) selected=s.enemies.find(e=>e.hp)?.id || 'enemy-0';
-      roundTag.textContent='라운드 '+Math.max(1,s.round);
-      selectedTag.textContent=s.outcome?outcomeNames[s.outcome]:s.activeId==='hero'?'아군 행동':'상대 행동';
+      if(!s.enemies.some(e=>e.id===selected&&e.hp&&!e.withdrawn))selected=s.enemies.find(e=>e.hp&&!e.withdrawn)?.id||'enemy-0';
+      wrap.dataset.outcome=s.outcome||'';commandCard.dataset.active=String(active);
+      selectedTag.dataset.side=s.outcome|| (s.activeId==='hero'?'ally':'enemy');
+      writeText(roundTag,'라운드 '+Math.max(1,s.round));
+      writeText(selectedTag,s.outcome?outcomeNames[s.outcome]:s.activeId==='hero'?'아군 행동':'상대 행동');
       exit.disabled=!active;
-      const controls=s.enemies.filter(e=>!e.withdrawn).map(enemy=>{
-        const b=button('','bt-target');b.disabled=!enemy.hp || !active;
-        const lane=enemy.row?'후열':'전열', role=ranked[enemy.rank] || '',element=labels[enemy.element] || enemy.element || '';
-        b.setAttribute('aria-pressed',String(enemy.id===selected));
-        const name=el('strong','',enemy.name);name.append(el('small','bt-rank',[lane,role,element,enemy.phase?enemy.phase+'페이즈':''].filter(Boolean).join(' · ')));
-        if(isThief(h)){
-          const stacks=stackTypes.filter(([id])=>enemy[id]>0);
-          if(stacks.length){
-            const row=el('small','bt-stacks');
-            for(const [id,label] of stacks)row.append(el('span','bt-stack '+id,label+' '+enemy[id]));
-            name.append(row);
-          }
-        }
-        b.append(name,el('span','',enemy.hp+' / '+enemy.maxHp));
-        const rail=el('i');rail.style.width=100*enemy.hp/enemy.maxHp+'%';b.append(rail);
-        b.onclick=()=>{selected=enemy.id;refresh();};return b;
-      });
-      targetsBox.replaceChildren(...controls);
-      actorPanel.replaceChildren(el('p','bt-kicker',global.CaladorCombat.jobs[h.jobId].name),el('h2','',h.name || '모험가'),meter('체력',h.hp,h.maxHp,'hp'));
-      if(h.maxMp) actorPanel.append(meter('마나',h.mp,h.maxMp,'mp'));
-      if(isThief(h)){
-        actorPanel.append(meter('기력',h.energy,h.maxEnergy||100,'energy'));
-        const aim=s.enemies.find(e=>e.id===selected),combo=Math.min(5,Math.max(0,aim?.markStacks||0));
-        const row=el('div','bt-comborow'),title=el('span','', '대상 약점 표식'),pips=el('span','bt-combo');
-        pips.setAttribute('aria-label',combo+' / 5');pips.title=(aim?.name||'대상')+' · '+combo+' / 5';
-        for(let i=0;i<5;i++){const dot=el('i',i<combo?'filled':'');dot.setAttribute('aria-hidden','true');pips.append(dot);}
-        row.append(title,pips);actorPanel.append(row);
-        const current=[];
-        if(h.isStealthed)current.push('은신'+(h.stealthTurns?' '+h.stealthTurns+'턴':''));
-        if(h.cloneCount)current.push('분신 '+h.cloneCount+'체');
-        if(current.length)actorPanel.append(el('small','bt-status bt-rogue-state',current.join(' · ')));
-      }else if(!h.maxMp) actorPanel.append(meter(h.jobId==='dullahan'?'마기':'신성력',h.power,100,'mp'));
-      actorPanel.append(meter('궁극기 '+battle.gauge()+'%',h.ult,h.ultCost,'ult'));
-      if(h.phase===3 && h.head) actorPanel.append(meter('후방 머리',h.head.hp,h.head.maxHp,'hp'),el('small','bt-status','본체 무적 · 재사용 즉시 '+h.noCooldownTurns+'턴'));
-      if(h.phase===2) actorPanel.append(el('small','bt-status','2단계 · 방어 0 · 행동 최우선'));
-      const special=[];
-      if(h.shield) special.push('보호막 '+h.shield);
-      if(h.temp) special.push('임시 스탯 +'+h.temp);
-      if(h.runes?.length) special.push('각인 '+h.runes.length);
-      if(h.jobId==='spirit') special.push('계약 정령 '+h.spiritGrade+'등급');
-      if(special.length) actorPanel.append(el('small','bt-status',special.join(' · ')));
-      logList.replaceChildren(...s.log.slice(-5).reverse().map(line=>el('li','',line)));
-      if(s.outcome) {
-        turnText.textContent=outcomeNames[s.outcome];
-        const result=battle.result();
-        commandNote.textContent=s.outcome==='victory'?'경험치 +'+result.xp+'   골드 +'+result.gold:'';
-        const back=button('거점으로 돌아가기  →','bt-return');
-        back.onclick=()=>{if(finished) return;finished=true;options.onFinish?.(battle.result());};buttons.replaceChildren(back);
-        help.textContent='';scene();return;
-      }
-      turnText.textContent='행동 선택';
+      updateTargets(s,active);updateVitals(s);updateLog(s.log);
+      if(s.outcome){showResult(s);scene();return;}
       const enemy=s.enemies.find(e=>e.id===selected);
-      commandNote.textContent=enemy?('다음 행동 · '+battle.intent(enemy).name+
-        (enemy.shield?'  |  보호막 '+enemy.shield:'')+(enemy.relic?'  |  성물함 '+enemy.relic:'')+(enemy.sealThrough>=h.turns?'  |  궁극기 봉인':'')):'';
-      const list=battle.commands();
-      buttons.replaceChildren(...list.map(a=>{
-        const b=button('','bt-action'+(a.ult?' bt-ultimate':''));b.dataset.action=a.id;b.disabled=!active || !a.enabled;
-        const sub=a.reason || (a.mpCost?'MP '+a.mpCost:a.energyCost?(isThief(h)?'기력 ':a.holy?'신성력 ':'마기 ')+a.energyCost:a.ult?'100% 충전':a.cd?'재사용 '+a.cd+'턴':a.id==='guard'?'피해 48% 경감':a.id==='basic'?(isThief(h)?'기력 +15':'충전 +20'):a.charge?'충전 +'+a.charge:'');
-        b.append(el('strong','',a.name),el('small','',sub));if(a.description) b.title=a.description;
-        if(a.spell && global.CaladorSpellIcons) {b.classList.add('bt-spell');b.prepend(global.CaladorSpellIcons.icon(a.id,26));}
-        b.onfocus=b.onmouseenter=()=>{if(a.description) help.textContent=a.description;};
-        b.onclick=()=>{if(active && a.enabled) battle.act(a.id,selected);};return b;
-      }));
-      if(!active) help.textContent=s.last?.action || '';
-      else if(!help.textContent || help.textContent===s.last?.action) help.textContent=s.enemies.length>1?'대상을 선택한 뒤 행동하세요.':'';
-      scene();
+      writeText(commandNote,enemy?'다음 행동 · '+battle.intent(enemy).name+(enemy.shield?'  |  보호막 '+enemy.shield:'')+
+        (enemy.relic?'  |  성물함 '+enemy.relic:'')+(enemy.sealThrough>=h.turns?'  |  궁극기 봉인':''):'');
+      updateCommands(h,active);
+      if(!active)writeText(help,s.last?.action||'');
+      else if((!lastReady && !buttons.contains(document.activeElement)) || !help.textContent || help.textContent===s.last?.action)
+        writeText(help,s.enemies.length>1?'대상을 선택한 뒤 행동하세요.':'');
+      lastReady=active;scene();
     }
     battle=global.CaladorCombat.create({...options,animate,update:refresh});
     if(isThief(battle.state.hero))loadArt('game/art/portraits/'+encodeURIComponent(battle.state.hero.jobId)+'.webp').then(img=>{if(!disposed)cutinPortrait=img;});

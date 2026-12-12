@@ -1,0 +1,42 @@
+/* A spell archive with an illustrated binding and a compact, searchable index. */
+dialog:has(.grimoire){width:min(1030px,96vw)}
+.grimoire{--gr-ink:#102120;--gr-gold:#dbb878;--gr-paper:#f4e4c2;--gr-line:#4b6153;color:var(--gr-paper);font-size:13px}
+.gr-cover{isolation:isolate;overflow:hidden;position:relative;display:grid;grid-template-columns:84px minmax(0,1fr);align-items:center;gap:17px;min-height:94px;margin-bottom:14px;padding:11px 15px;border:1px solid #7b8064;border-left:4px double #d9b876;background:#193630}
+.gr-cover:before{content:'';position:absolute;z-index:-1;inset:0;background:linear-gradient(95deg,#132d28 8%,#142f29e8 48%,#1329229e),url('art/zones/5-4.webp') center 48%/cover}
+.gr-bookmark{display:grid;place-items:center;align-self:stretch;border-right:1px solid #79856877;padding-right:13px}
+.gr-cover-art{display:block;width:68px;height:68px;object-fit:contain;image-rendering:pixelated;filter:drop-shadow(0 3px 3px #0b181aaa)}
+.gr-preparation{min-width:0}.gr-cover-title{display:inline;font:700 clamp(19px,2vw,25px)/1.25 var(--serif,Georgia,serif);color:#f5e6c6;margin:0}
+.gr-capacity{display:inline-block;margin:1px 0 4px 9px;color:#ddcca1;font-size:11px}.gr-slots:not(:empty){display:flex;align-items:stretch;gap:5px;flex-wrap:wrap;margin:8px 0 0}
+.gr-slot{display:inline-flex;align-items:stretch;border:1px solid #586c5a;background:#122a25;border-radius:2px}
+.gr-slot.is-current{border-color:#c8b276;box-shadow:inset 2px 0 #e7c984}
+.gr-slot .gr-slot-choice,.gr-slot .gr-remove{border:0;background:transparent;font:600 12px/1.35 system-ui,sans-serif;font-family:inherit;cursor:pointer;color:#c9d5bc;min-height:35px}
+.gr-slot .gr-slot-choice{display:inline-flex;align-items:center;gap:3px;padding:4px 8px}.gr-slot .gr-slot-choice[aria-pressed=true]{color:#f6dca5}
+.gr-slot .gr-remove{border-left:1px solid #445849;padding:2px 6px;font-size:10px;color:#cfbfa8}
+.gr-filters{display:grid;grid-template-columns:minmax(170px,1.75fr) minmax(110px,1fr) minmax(100px,1fr) minmax(105px,1fr);gap:8px;align-items:end;padding:2px 0}
+.gr-filter{display:grid;min-width:0;gap:4px}.gr-filter>span{color:#b7c9b8;font-size:11px;font-weight:650}
+.grimoire .gr-search,.grimoire .gr-select{box-sizing:border-box;min-width:0;width:100%;min-height:38px;padding:6px 9px;font:inherit;font-size:13px;color:#f3e6c9;border:1px solid #586e5e;border-radius:2px;background:#152c28}
+.grimoire .gr-search::placeholder{color:#a1ada2}.grimoire .gr-search{border-left:2px solid #baa575}
+.gr-summary{display:flex;align-items:center;gap:9px;margin:15px 0 8px;color:#cfccaf;font-size:12px}
+.gr-summary:after{content:'';height:1px;flex:1;background:linear-gradient(90deg,#596a56,transparent)}
+.gr-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;transform-origin:50% 0}
+.gr-entry{--school:#a3b8ab;--tint:#273f36;position:relative;display:flex;min-width:0;flex-direction:column;justify-content:space-between;gap:8px;padding:12px;border:1px solid #435748;border-left:3px solid var(--school);border-radius:1px;background:linear-gradient(127deg,var(--tint),#172d28 57%,#152923);box-shadow:inset 0 1px #ffffff08}
+.gr-entry[data-school=FIRE]{--school:#dc9776;--tint:#3e342c}.gr-entry[data-school=ICE]{--school:#8cc7ce;--tint:#253e40}
+.gr-entry[data-school=LIGHTNING]{--school:#e6c57a;--tint:#3c3a2b}.gr-entry[data-school=EARTH]{--school:#bd9e6b;--tint:#3a382b}
+.gr-entry[data-school=WIND]{--school:#89c8ae;--tint:#263e35}.gr-entry[data-school=SPECIAL]{--school:#b4a5d9;--tint:#383449}
+.gr-entry[data-school=CURSE]{--school:#c49abb;--tint:#3e3040}.gr-entry[data-school=BUFF]{--school:#c1ce8d;--tint:#35402b}
+.gr-entry[data-school=SPIRIT]{--school:#8ccbb9;--tint:#29483f}
+.gr-spell-heading{display:flex;align-items:center;gap:8px}.gr-spell-heading>div{min-width:0}
+.gr-spell-heading .calador-spell-icon{border:1px solid #827b61;box-shadow:0 1px 4px #0a161a88;image-rendering:pixelated;border-radius:2px}
+.gr-meta{color:var(--school);font-size:10px;line-height:1.3}.gr-name{color:#f8eacb;font:700 15px/1.35 var(--serif,Georgia,serif);margin:2px 0 0;overflow-wrap:anywhere}
+.gr-effect{margin:8px 0 4px;color:#ced8c9;font-size:12px;line-height:1.57;overflow-wrap:anywhere}.gr-target{font-size:10px;color:#d8c18b}
+.gr-actions{display:flex;align-items:center;min-height:26px;padding-top:5px;border-top:1px solid #9fb39422}
+.grimoire .gr-action,.grimoire .gr-page{padding:5px 9px;min-height:31px;border-radius:2px;border:1px solid #7d9178;font-family:inherit;color:#eee3c5;background:#25453b;cursor:pointer}
+.grimoire .gr-action:not(:disabled):hover,.grimoire .gr-page:not(:disabled):hover{background:#355744;border-color:#d1b87c}
+.grimoire :disabled{opacity:.52;cursor:default}.gr-locked,.gr-equipped{font-size:11px}.gr-locked{color:#b0b9a8}.gr-equipped{color:#b7d9aa}
+.gr-pages{display:flex;justify-content:center;align-items:center;gap:12px;margin:13px 0 0;color:#d9c99d;font-size:12px}
+.gr-pages:empty{display:none}.gr-message,.gr-empty{padding:9px 12px;border-left:2px solid #a3c49b;color:#d4e5cb;background:#1e3c32;margin:10px 0 0;font-size:12px}
+.gr-empty{grid-column:1/-1}
+.grimoire :is(input,select,button,article):focus-visible{outline:2px solid #f0cd86;outline-offset:2px}
+@media(prefers-reduced-motion:no-preference){.gr-slot,.gr-entry{transition:border-color .15s,box-shadow .15s}.gr-entry:focus-within,.gr-entry:hover{box-shadow:inset 0 1px #c0d0a62c,0 2px 6px #0c1c1633;border-top-color:#899476}}
+@media(max-width:780px){.gr-list{grid-template-columns:repeat(2,minmax(0,1fr))}.gr-filters{grid-template-columns:repeat(3,minmax(0,1fr))}.gr-search-field{grid-column:1/-1}}
+@media(max-width:510px){.gr-cover{grid-template-columns:44px minmax(0,1fr);gap:9px;padding:9px;min-height:72px}.gr-bookmark{padding-right:5px}.gr-cover-art{width:40px;height:44px}.gr-capacity{display:block;margin:3px 0 0}.gr-filters{gap:6px}.grimoire .gr-select{padding:5px 2px;font-size:11px}.gr-list{grid-template-columns:minmax(0,1fr);gap:5px}.gr-entry{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:9px}.gr-actions{border:0;max-width:73px;padding:0}.gr-spell-heading .calador-spell-icon{width:34px;height:34px}.gr-effect{margin-top:4px}.gr-pages{position:relative}.grimoire .gr-action,.grimoire .gr-page{min-height:38px}}

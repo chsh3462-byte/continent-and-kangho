@@ -1,8 +1,10 @@
-# 칼라도르 0.5.0
+# 칼라도르 0.5.1
 
 모험가로 시작해 8개 권역의 사냥터 36곳과 전직 거점 15곳을 여행하는 2.5D 픽셀 턴제 RPG입니다. 기사 계열 18개 직업은 직업 기술과 궁극기를 사용하고, 마법사 계열은 9개 학파의 마법 450종을 습득하고 편성합니다. 도적 계열 15개 직업은 기력과 약점 표식을 운용하며 은신 기습, 분신 협공, 맹독·출혈에 특화됩니다.
 
-[브라우저에서 바로 플레이](https://chsh3462-byte.github.io/continent-and-kangho/calador/) · [Windows x64 다운로드](https://chsh3462-byte.github.io/continent-and-kangho/calador/downloads/Calador-0.5.0-Windows-x64.zip)
+[브라우저에서 바로 플레이](https://chsh3462-byte.github.io/continent-and-kangho/calador/) · [Windows x64 다운로드](https://chsh3462-byte.github.io/continent-and-kangho/calador/downloads/Calador-0.5.1-Windows-x64.zip)
+
+탐험 메뉴의 나침반에서 지도와 거점 의뢰를 열 수 있습니다. 전투 명령창에는 현재 자원, 선택한 대상, 행동 순서와 획득 보상이 표시됩니다. 모바일에서도 같은 메뉴를 사용하며 기기의 동작 줄이기 설정이 적용됩니다.
 
 ## 첫 전직
 

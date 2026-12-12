@@ -1,8 +1,8 @@
 # 대륙과 강호
 
-## 칼라도르 턴제 캠페인 0.5.0
+## 칼라도르 턴제 캠페인 0.5.1
 
-[브라우저에서 바로 플레이](https://chsh3462-byte.github.io/continent-and-kangho/calador/) · [Windows x64 다운로드](https://chsh3462-byte.github.io/continent-and-kangho/calador/downloads/Calador-0.5.0-Windows-x64.zip)
+[브라우저에서 바로 플레이](https://chsh3462-byte.github.io/continent-and-kangho/calador/) · [Windows x64 다운로드](https://chsh3462-byte.github.io/continent-and-kangho/calador/downloads/Calador-0.5.1-Windows-x64.zip)
 
 모험가로 시작해 8개 권역의 사냥터 36곳과 전직 거점 15곳을 탐험하는 싱글플레이 캠페인입니다. 도적 길드에서는 단검과 연막을 배워 암살·맹독·환술 계열로 성장할 수 있습니다. 전직 수첩에서 15개 도적 직업의 기술 동작을 미리 볼 수 있습니다. Windows판은 ZIP 전체를 풀고 Calador.exe를 실행하세요. [실행 및 게임 안내](calador/README.md)
 

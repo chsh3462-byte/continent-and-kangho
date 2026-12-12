@@ -1,13 +1,29 @@
-.thief-preview {width:min(730px,94vw)}
-.thief-preview .modal-head button {background:transparent;border:0;color:var(--paper);font-size:24px;cursor:pointer}
-.thief-preview canvas {display:block;width:100%;height:auto;background:#29343a;image-rendering:pixelated}
-.thief-controls {display:grid;grid-template-columns:2fr 2fr 1fr 1fr;align-items:end;gap:12px;padding:17px 22px 20px}
-.thief-controls label {display:grid;gap:5px;font-size:12px;color:var(--muted)}
-.thief-controls select {width:100%;min-width:0;font:inherit;font-size:14px;color:var(--paper);background:#25303a;border:1px solid #526068;border-radius:3px;padding:7px}
-.thief-controls p {grid-column:1 / 4;margin:0;align-self:center;font-size:13px;line-height:1.55}
-.thief-controls button {white-space:nowrap;justify-self:end}
-@media(max-width:580px){
-  .thief-controls {grid-template-columns:1fr 1fr;gap:9px;padding:12px}
-  .thief-controls p {grid-column:1 / -1}
-  .thief-controls button {grid-column:1 / -1}
-}
+.thief-preview{width:min(914px,96vw);padding:0;max-height:90dvh;overflow:auto;color:#f4e4c2;background:#102120;border:1px solid #9e8f66;box-shadow:0 18px 75px #061211d9}
+.thief-preview::backdrop{background:#071815be}
+.thief-preview .modal-head{display:flex;align-items:center;justify-content:space-between;padding:14px 19px;border-bottom:1px solid #646b53;background:linear-gradient(105deg,#193832,#142622)}
+.thief-preview .modal-head h2{margin:0;color:#f5e6c7;font:700 clamp(21px,3vw,28px)/1.2 var(--serif,Georgia,serif)}
+.thief-preview .modal-head button{display:grid;place-content:center;min-width:36px;min-height:36px;background:#132a25;border:1px solid #64725d;border-radius:2px;color:#f4e4c2;font-size:23px;cursor:pointer}
+.thief-preview-body{display:grid;grid-template-columns:minmax(152px,.62fr) minmax(0,2fr);gap:14px;padding:15px}
+.thief-dossier{display:flex;flex-direction:column;align-self:start;min-width:0;padding:12px;background:linear-gradient(155deg,#1d3b32,#142a27);border:1px solid #5c6d55;box-shadow:inset 0 0 0 3px #0e231e}
+.thief-preview label{display:grid;min-width:0;gap:4px;font-size:11px;font-weight:650;color:#d5c9a9}
+.thief-preview select{box-sizing:border-box;display:block;width:100%;min-width:0;min-height:37px;padding:5px 7px;background:#132c27;border:1px solid #68816c;border-radius:2px;font:500 13px/1.4 system-ui,sans-serif;font-family:inherit;color:#f3e8ce;cursor:pointer}
+.thief-portrait{overflow:hidden;position:relative;border:1px solid #a08b62;margin:11px 0 8px;background:#21372d}
+.thief-portrait:after{position:absolute;inset:3px;content:'';border:1px solid #dbc18c52;pointer-events:none}
+.thief-portrait img{width:100%;height:clamp(93px,12vw,143px);object-fit:cover;object-position:50% 28%;display:block;image-rendering:pixelated}
+.thief-career{color:#e0be80;font:700 11px/1.4 var(--sans,system-ui);margin:0 0 4px}
+.thief-dossier h3{margin:0;color:#f3e1bd;font:700 17px/1.4 var(--serif,Georgia,serif)}
+.thief-trait{margin:5px 0;color:#c2d2c2;font-size:12px;line-height:1.55}
+.thief-charge{margin:11px 0 0;padding-top:8px;border-top:1px solid #405947;color:#d9c48c;font-size:11px}
+.thief-stage-panel{min-width:0}
+.thief-stage-art{position:relative;background:#193029;border:1px solid #b29c6c;box-shadow:inset 0 0 0 2px #192c25}
+.thief-stage-art:after{content:'';position:absolute;inset:3px;pointer-events:none;border:1px solid #d9c48850;box-shadow:inset 0 0 15px #17292060}
+.thief-stage-art canvas{width:100%;height:auto;display:block;image-rendering:pixelated}
+.thief-controls{display:grid;grid-template-columns:minmax(115px,1.7fr) minmax(67px,.75fr) minmax(60px,.65fr);gap:10px;align-items:end;margin-top:11px}
+.thief-move-detail{grid-column:1/-1;min-width:0;margin:0;padding:8px 10px;border-left:2px solid #af9a6b;background:#1c332c;color:#d7dfcd;font-size:12px;line-height:1.5}
+.thief-controls .thief-scrubber{grid-column:1/3;align-self:center}
+.thief-scrubber>span{display:flex;justify-content:space-between;gap:6px;color:#c3d2c1}.thief-scrubber output{color:#e4c98e}
+.thief-scrubber input{width:100%;margin:0;min-height:25px;accent-color:#98bea0;cursor:pointer}
+.thief-controls button{min-height:39px;white-space:nowrap;justify-self:stretch;font-family:inherit;border:1px solid #c6ab76;background:#c7ab76;color:#16271e;border-radius:2px;font-weight:700;cursor:pointer}
+.thief-controls button:disabled{opacity:.5;cursor:default}.thief-preview :is(input,button,select):focus-visible{outline:2px solid #f1cf88;outline-offset:2px}
+@media(max-width:620px){.thief-preview-body{grid-template-columns:minmax(0,1fr);padding:9px;gap:9px}.thief-dossier{display:grid;grid-template-columns:67px minmax(0,1fr);grid-template-rows:auto auto auto;gap:2px 9px;padding:8px}.thief-dossier label{grid-column:2;grid-row:1;display:flex;align-items:center;gap:5px}.thief-dossier select{width:auto;flex:1;min-height:34px}.thief-portrait{grid-column:1;grid-row:1/4;align-self:stretch;margin:0}.thief-portrait img{height:100%;max-height:103px}.thief-career{grid-column:2;grid-row:2;margin:3px 0 0}.thief-dossier h3{grid-column:2;grid-row:3;font-size:15px}.thief-trait{grid-column:1/-1;margin:4px 0}.thief-charge{grid-column:1/-1;margin:0;padding-top:3px}.thief-controls{gap:7px;margin-top:8px}.thief-preview .modal-head{padding:9px 12px}}
+@media(max-width:360px){.thief-controls{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(44px,.8fr);gap:5px}.thief-controls select{font-size:11px;padding:3px}.thief-controls button{font-size:12px}.thief-trait{font-size:11px}}
