@@ -1,8 +1,10 @@
 'use strict';
 (() => {
-  const { CharacterProgression, SITES, RANKS, mageJobsData, SPIRIT_GRADES } = CaladorAdvancement;
+  const { CharacterProgression, SITES, RANKS, mageJobsData, thiefJobsData, SPIRIT_GRADES } = CaladorAdvancement;
   const SAVE_KEY = 'calador.turn.campaign.v1';
   const encounters = {
+    guild:['길드의 파수 인형','training','시험관 렌의 길드 실기 상대입니다.'],
+    darkSanctum:['밤의 그림자','shadow','파수꾼 누아가 불러낸 시련의 상대입니다.'],
     academy: ['마력 훈련 인형', 'training', '문양이 빛날 때 연습 마력탄을 시험하세요.'],
     barracks: ['훈련장 늑대', 'wolf', '사관학교 토벌 의뢰에 포함되는 훈련 상대입니다.'],
     altar: ['원소 수호자', 'elementGuardian', '원소의 제단을 지키는 시련의 수호자입니다.'],
@@ -18,6 +20,8 @@
     hideout: ['뱀파이어 로드', 'vampire', '흑기사에게 충성의 맹세를 요구하는 군주입니다.']
   };
   const quests = {
+    guild:'모험가는 길드 시험에 합격하고 Lv.4에 도적으로 전직할 수 있습니다. 분과 실기에서는 시험용 장비와 기술을 빌립니다.',
+    darkSanctum:'4차 도적은 은신 기습과 회피 경험을 쌓은 뒤, 밤의 시련을 통과해 나이트스토커로 각성합니다.',
     academy:'입문 의뢰를 받고 연습 마력탄을 3회 적중하세요. Lv.4부터 1-3의 시험관 그리모어를 쓰러뜨리고 학원에서 전직할 수 있습니다.',
     barracks:'토벌 의뢰로 몬스터 3마리를 처치하세요. Lv.4부터 1-2의 수석 교관 가렌을 쓰러뜨리고 사관학교에서 전직할 수 있습니다.',
     altar:'화염·빙결·번개로 각각 적중한 뒤 원소 공명 시험을 보고하세요.',
@@ -25,7 +29,7 @@
     tower:'마력 회로 조율과 고대 룬 석판 해독을 진행하세요.',
     archive:'마족에게서 금서 조각을 모아 금기 마도서를 해독하세요.',
     graveyard:'망자의 영혼 파편을 모아 네크로맨서 의식을 치르세요.',
-    abyss:'악마와 계약하거나 심연의 군주 시련에 도전하세요.',
+    abyss:'악마와 계약하거나 심연의 군주 시련에 도전하세요. 4차 암살·맹독 계열은 금기 의식으로 아비설 리퍼에 도전할 수 있습니다.',
     shrine:'생명의 성물과 영혼 성물함을 다루는 거점입니다.',
     throne:'아크리치의 제안과 리치 전용 각성 의식이 기다립니다.',
     holy:'성국에 입문하고 마족을 토벌해 신성 계보를 진행하세요.',
@@ -64,7 +68,7 @@
   }
   const int=(v,lo,hi,fallback=lo)=> Number.isFinite(v) ? Math.min(hi,Math.max(lo,Math.floor(v))) : fallback;
   const cost = level => 40 + 8 * level;
-  const nameOf = id => RANKS[id]?.name || mageJobsData[id]?.name || '모험가';
+  const nameOf = id => RANKS[id]?.name || mageJobsData[id]?.name || thiefJobsData[id]?.name || '모험가';
   function create(saved) {
     const raw = saved?.version===1 ? saved : {};
     const level=int(raw.level,1,150);
@@ -105,7 +109,7 @@
       }
     };
     sync();
-    const run={player,progress,sync,resolved:new WeakSet()};
+    const run={player,progress,sync,resolved:new WeakSet(),trialEncounters:new WeakMap()};
     if(globalThis.CaladorWorld && !canEnterZone(run,player.zoneId).allowed) player.zoneId='1-1';
     player.visitedZones=[...new Set([...player.visitedZones,player.zoneId])];
     return run;
@@ -142,6 +146,55 @@
     return globalThis.CaladorWorld.encounter(run.player,id,mode,rng);
   }
   function encounter(run) { return worldEncounter(run,run.player.zoneId,'normal'); }
+  const thiefTrials={
+    guildExam:{name:'길드 입문 시험',site:'guild',job:'thief',rank:'adventurer',goal:'연습용 단검을 빌려 파수 인형을 제압하세요. 급습 단검과 연막 회피를 사용할 수 있습니다.'},
+    venomExam:{name:'독약 제조 시험',site:'guild',job:'venomancer',rank:'thief',level:30,needs:'venomBrew',metric:'poisonDamage',goal:'제조한 독약을 독 단검 투척으로 맞혀 맹독 피해를 발생시킨 뒤 승리하세요.'},
+    trapExam:{name:'교란·함정 시험',site:'guild',job:'trickster',rank:'thief',level:30,metric:'decoys',goal:'미끼 분신으로 상대를 교란하고 승리하세요.'},
+    speedExam:{name:'연타·속도 시련',site:'guild',job:'phantom_dagger',rank:'assassin',level:80,metric:'multiHits',goal:'환영 연무로 다단 타격을 적중시키고 승리하세요.'},
+    nightTrial:{name:'밤의 시련',site:'darkSanctum',target:'nightstalker',goal:'현재 직업으로 파수꾼이 불러낸 밤의 그림자를 꺾으세요.'},
+    abyssRite:{name:'심연의 금기 의식',site:'abyss',target:'abyssal_reaper',goal:'현재 직업으로 의식에 응한 심연의 사자를 쓰러뜨리세요.'},
+    drillVeil:{name:'은신·회피 실습',site:'guild',job:'thief',repeat:true,goal:'연막 회피 후 기습하세요. 승리하면 실제 은신·기습·회피 횟수가 기록됩니다.'},
+    drillVenom:{name:'맹독 실습',site:'guild',job:'venomancer',repeat:true,goal:'독 단검 투척으로 중독시키세요. 승리하면 실제 맹독 피해가 기록됩니다.'},
+    drillExecute:{name:'치명·처형 실습',site:'guild',job:'assassin',repeat:true,goal:'약점 표식을 모아 심장 찌르기로 소모하고, 상대가 약해지면 그림자 처형을 쓰세요.'}
+  };
+  function trainingOptions(run){
+    const s=run.progress.s;
+    return Object.entries(thiefTrials).flatMap(([id,trial])=>{
+      if(run.player.site!==trial.site || s.worldTrials.includes(id))return [];
+      if(trial.rank && s.rank!==trial.rank || trial.repeat && (run.progress.job!=='thief'||run.progress.hidden))return [];
+      const target=thiefJobsData[trial.target];
+      if(target && !target.parents.includes(s.rank))return [];
+      const min=target?.level || trial.level || 1;
+      let reason=s.level<min?'Lv.'+min+' 필요':'';
+      if(trial.needs && !s.worldTrials.includes(trial.needs))reason='먼저 시험 독약을 제조하세요.';
+      if(target && Object.entries(target.metrics).some(([k,n])=>s.thiefRecord[k]<n))reason=run.progress.condition(trial.target);
+      return [{id,name:trial.name,goal:trial.goal,ready:!reason,reason,repeat:!!trial.repeat}];
+    });
+  }
+  function trialEncounter(run,id){
+    if(run.player.isCombatLocked || !trainingOptions(run).some(q=>q.id===id && q.ready))return null;
+    const tr=thiefTrials[id],p=run.player;
+    const strength=20+p.level*4.5+p.statLevel*3.5;
+    const name=id==='nightTrial'?'밤의 그림자':id==='abyssRite'?'심연의 사자':'길드의 파수 인형';
+    const enemy={id:'trial-opponent',monsterId:tr.target?'specter':'training',name,kind:tr.target?'specter':'training',
+      rank:'normal',row:0,hp:Math.round(strength*(tr.target?15:id==='guildExam'?3.2:8)),
+      atk:Math.round(strength*(tr.target?1.55:.72)),def:Math.round(5+p.level*.28),spd:18+p.level*.22,raceTags:[]};
+    const enc={name:tr.name,siteId:tr.site,mode:'training',xp:0,gold:0,trainingId:id,trainingJob:tr.job||p.jobId,enemies:[enemy]};
+    run.trialEncounters.set(enc,id);return enc;
+  }
+  function scoreTrial(run,result,enc,empty){
+    const id=run.trialEncounters.get(enc),trial=thiefTrials[id];
+    if(!trial || run.resolved.has(enc) || !['victory','retreat','defeat'].includes(result?.outcome))return empty;
+    run.resolved.add(enc);
+    const victory=result.outcome==='victory' && matchedKills(enc,result.stats?.kills).length===enc.enemies.length;
+    const stats=result.stats?.thief || {};
+    if(victory)run.progress.recordThief(stats);
+    const passed=victory && (!trial.metric || int(stats[trial.metric],0,1e9)>0);
+    if(passed && !trial.repeat)earn(run.progress.s,id);
+    const message=passed?(trial.repeat?'실습 기록 완료':'시험 통과')+' · '+trial.name:
+      victory?'실기 목표 미달 · '+trial.goal:'실기 중단 · '+trial.name;
+    log(run,message);run.sync();return {...empty,training:true,passed,message};
+  }
   function spend(bag,entry) {
     if(--entry.amount===0) bag.splice(bag.indexOf(entry),1);
   }
@@ -250,6 +303,7 @@
   }
   function resolve(run,result,enc,rng=Math.random) {
     const empty={xp:0,statExp:0,gold:0,items:[],scrolls:[]};
+    if(enc?.trainingId)return scoreTrial(run,result,enc,empty);
     if(!enc || !enc.zoneId || !enc.enemies?.length || run.resolved.has(enc) || !['victory','defeat','retreat'].includes(result?.outcome)) return empty;
     run.resolved.add(enc);
     const p=run.player, pr=run.progress, s=pr.s, st=result.stats || {};
@@ -262,6 +316,7 @@
     if(result.outcome!=='victory') return empty;
     const peaceful=enc.zoneId==='3-3' && enc.mode==='boss' && st.dragonChoice==='contract';
     if(!complete && !peaceful) return empty;
+    if(complete)pr.recordThief(st.thief);
     const levelBefore=p.level;
     for(const hit of st.hits || []) {
       const cat=String(hit.category || '').toLowerCase();
@@ -309,5 +364,5 @@
     if(drops.items.length || drops.scrolls.length) log(run,'전리품 · '+[...drops.items,...drops.scrolls].map(it=>it.name+' ×'+it.amount).join(', '));
     return {xp,statExp,gold,items:drops.items,scrolls:drops.scrolls};
   }
-  window.CaladorCampaign={create,save,load,travel,canEnterZone,selectZone,worldEncounter,encounter,actions,perform,promote,resolve,useItem,useScroll,log,cost,nameOf,encounters,quests,SAVE_KEY};
+  window.CaladorCampaign={create,save,load,travel,canEnterZone,selectZone,worldEncounter,encounter,trainingOptions,trialEncounter,actions,perform,promote,resolve,useItem,useScroll,log,cost,nameOf,encounters,quests,SAVE_KEY};
 })();

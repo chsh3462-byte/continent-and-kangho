@@ -73,7 +73,7 @@
   }
   function mark(key){for(const b of document.querySelectorAll('.mainnav button')){if(b.dataset.go===key)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}}
   function close(){if(modal.open)modal.close();}
-  modal.addEventListener('close',()=>{book?.destroy?.();book=null;atlas?.destroy();atlas=null;section='';mark('field');});
+  modal.addEventListener('close',()=>{if(modal.open)return;book?.destroy?.();book=null;atlas?.destroy();atlas=null;section='';mark('field');});
   modal.addEventListener('click',e=>{if(e.target===modal){const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();}});
   function visit(id){
     if(battle||!A.SITES[id])return;
@@ -82,7 +82,9 @@
   function renderJobs(localOnly){
     const s=pr.s;
     if(!localOnly){
-      block('현재 직업 · '+C.nameOf(s.rank),s.history.map(C.nameOf).join(' → ')+(pr.hidden?' · 레벨 고정':''));
+      const current=block('현재 직업 · '+C.nameOf(s.rank),s.history.map(C.nameOf).join(' → ')+(pr.hidden?' · 레벨 고정':''));
+      const preview=node('button','quiet','도적 동작 미리보기');
+      preview.type='button';preview.dataset.thiefPreview='';current.append(preview);
     }
     const resident=localOnly && CaladorField.residents?.[p.site];
     let local;
@@ -95,11 +97,27 @@
         node('h3','',resident.name),node('p','',C.quests[p.site]));
       guide.append(art,copy);local.append(guide);body.append(local);
     }else local=block(A.SITES[p.site].name+' 의뢰',C.quests[p.site]);
+    if(localOnly && p.site==='academy' && s.rank==='adventurer'){
+      row(local,'도적 길드의 초대','시험관 렌에게 단검을 빌려 입문 시험을 보세요. Lv.4부터 도적으로 전직할 수 있습니다.',
+        button('길드로 이동',()=>{visit('guild');openPanel('site');}));
+    }
     const list=C.actions(run);
     for(const q of list)row(local,q.label,null,button('진행',()=>{
       if(C.perform(run,q.id)){commit();redraw();openPanel(section);}
     },q.ready));
-    if(!list.length)local.append(node('p','','현재 이 거점에서 진행할 추가 의뢰가 없습니다.'));
+    const trials=C.trainingOptions(run);
+    for(const trial of trials){
+      row(local,trial.name,trial.goal+(trial.reason?' · '+trial.reason:''),
+        button(trial.repeat?'실습하기':'시련 도전',()=>startTrial(trial.id),trial.ready));
+    }
+    if(!list.length && !trials.length)local.append(node('p','','현재 이 거점에서 진행할 추가 의뢰가 없습니다.'));
+    if(s.rank==='thief' && s.worldTrials.includes('letterTake') && !s.worldTrials.includes('letterDeliver') && p.site==='guild'){
+      row(local,'길드의 밀서','금지된 서고의 사서에게 봉인된 밀서를 전달하세요.',
+        button('서고로 이동',()=>{visit('archive');openPanel('site');}));
+    }
+    if(s.rank==='thief' && p.site==='archive' && s.worldTrials.includes('letterDeliver') && !s.worldTrials.includes('letterReport')){
+      row(local,'길드에 수령인 보고','렌에게 전달 확인을 받고 암살자 분과에 등록하세요.',button('길드로 이동',()=>{visit('guild');openPanel('site');}));
+    }
     const next=block('전직 경로');
     const routes=pr.routes().filter(([id])=>!localOnly||pr.siteFor(id)===p.site);
     if(!routes.length) next.append(node('p','',pr.hidden?'히든 전직을 이뤘습니다. 스탯 레벨은 계속 성장합니다.':'이 거점에 전직 경로가 없습니다.'));
@@ -170,16 +188,26 @@
     const drops=[...(reward.items||[]),...(reward.scrolls||[])];
     const ending=result.stats?.dragonChoice==='contract'?'계약 성립':'승리';
     const message=result.outcome==='victory'?ending+' · 경험치 +'+reward.xp+' · 스탯 경험치 +'+reward.statExp+' · '+reward.gold+' G'+(drops.length?' · '+drops[0].name+(drops.length>1?' 외 '+(drops.length-1)+'종':''):''):result.outcome==='retreat'?'거점으로 후퇴했습니다.':'거점에서 다시 눈을 떴습니다.';
-    notify(message+(p.jobId!==previous?' · '+C.nameOf(p.jobId)+' 전직':''));
+    notify(reward.training?reward.message:message+(p.jobId!==previous?' · '+C.nameOf(p.jobId)+' 전직':''));
+    if(reward.training)openPanel('site');
+  }
+  function startTrial(id){
+    if(battle)return;
+    const enc=C.trialEncounter(run,id);if(!enc)return;
+    // The instructor's loaned skill set lasts for this encounter only.
+    mountFight(enc,{...p,jobId:enc.trainingJob,name:p.name});
   }
   function fight(id=p.zoneId,mode='normal'){
     if(battle)return;
     const enc=C.worldEncounter(run,id,mode);
     if(!enc){notify(C.canEnterZone(run,id).reason||'입장할 수 없는 사냥터입니다.');return;}
+    mountFight(enc,p);
+  }
+  function mountFight(enc,actor){
     close();field?.setMap(false);
     $('worldPane').hidden=true;$('battlePane').hidden=false;
     try{
-      battle=CaladorBattleView.mount($('battlePane'),{player:p,encounter:enc,onFinish:res=>finish(res,enc)});
+      battle=CaladorBattleView.mount($('battlePane'),{player:actor,encounter:enc,onFinish:res=>finish(res,enc)});
       battlePixels=snapScene($('battlePane').querySelector('canvas'));
     }catch(error){CaladorSpells.endBattle(p);$('worldPane').hidden=false;$('battlePane').hidden=true;throw error;}
     window.scrollTo(0,0);

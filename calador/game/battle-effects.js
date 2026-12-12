@@ -29,7 +29,60 @@
     return h>>>0;
   }
   function noise(seed,i){const n=Math.sin((seed%10009+i*79.3)*17.17)*43758.5453;return n-Math.floor(n);}
+  const thiefInks={
+    shadow:['#342b4e','#695796','#ac9cdc','#ede5ff'],
+    venom:['#254941','#518763','#ace06f','#ecffc3'],
+    blood:['#59293b','#ad405a','#ee7d78','#ffdbb6'],
+    blade:['#334552','#638394','#bedbd6','#fff2cd'],
+    gold:['#584037','#a6754b','#f1bc70','#fff4bd']
+  };
+  function thiefProfile(event,cmd,unit){
+    const tx=event.thief||{}, style=tx.style||cmd.thiefStyle||'dash';
+    const targets=event.targets||[],kinds=targets.map(t=>t.kind);
+    const tick=(tx.skillId==='thief_dot'||kinds.length>0&&targets.every(t=>!t.statusOnly&&(t.kind==='poison'||t.kind==='bleed')));
+    const clone=kinds.length>0&&kinds.every(k=>k==='clone');
+    const counter=kinds.includes('counter'),ambush=!!tx.ambush||style==='ambush',execution=!!tx.execution||kinds.includes('execute');
+    const defensive=cmd.id==='guard'||cmd.defensive;
+    const incoming=style==='evade'&&event.source&&event.source!=='hero';
+    const buff=!!(cmd.focus||cmd.prepareStrike||!cmd.mult&&cmd.stealth&&!targets.length);
+    const technique=incoming?(event.magic?'cast':'slash'):buff?'ward':tick?'cast':clone?'invoke':counter?'ambush':defensive?'guard':style==='throw'?'cast':ambush?'ambush':
+      ({throw:'cast',flurry:'flurry',poison:'cast',bleed:'sweep',mark:'thrust',stealth:'ward',decoy:'invoke',evade:'ward',execute:'thrust'})[style]||'thrust';
+    const direct=melee.has(technique),self=!incoming&&(buff||['stealth','decoy','evade'].includes(style)&&!targets.some(t=>t.damage>0));
+    const tier=event.ultimate?5:2;
+    const ink=tick?(kinds[0]==='bleed'?'blood':'venom'):style==='throw'&&/독/.test(event.action)||style==='poison'?'venom':
+      style==='bleed'?'blood':execution?'gold':ambush||clone||['stealth','decoy','evade','flurry'].includes(style)?'shadow':'blade';
+    return {thief:true,thiefStyle:style,technique,delivery:tick?'tick':clone?'clone':style==='throw'?'knife':self?'aura':direct?'blade':'mist',
+      school:ink==='venom'?'POISON':ink==='blood'?'BLOOD':ink==='shadow'?'CURSE':'STEEL',palette:thiefInks[ink],
+      seed:hash(tx.skillId||event.action),tier,area:cmd.area||'single',self,melee:direct,restorative:false,
+      ambush,execution,clone,counter,tick,incoming,count:Math.max(1,targets.filter(t=>t.damage>0).length),variant:0,
+      times:tick?[30,42,120,100]:self?[120,125,130,145]:[event.ultimate?147:106,style==='throw'?196:133,140,event.ultimate?205:164]};
+  }
+  // One receipt maps to one displayed beat, including misses, counters, and DoT.
+  // Durations here belong to presentation only. No combat state is updated.
+  function hitTimeline(event){
+    const beats=[];let duration=0;
+    for(const [i,t] of (event.targets||[]).entries()){
+      if(t.damage==null&&!t.text)continue;
+      const hold=t.kind==='execute'||event.thief?.execution&&i===event.targets.length-1?120:t.crit?96:0;
+      const lead=24,release=66;
+      beats.push({index:i,id:t.id,receipt:t,start:duration,hold,freezeAt:duration+lead,end:duration+lead+hold+release});
+      duration+=lead+hold+release;
+    }
+    return {beats,duration};
+  }
+  function hitMoment(plan,ms){
+    const beats=plan.beats;if(!beats.length)return null;
+    const b=beats.find(b=>ms<b.end)||beats[beats.length-1], local=Math.max(0,ms-b.start);
+    const frozen=Math.max(0,Math.min(b.hold,ms-b.freezeAt));
+    return {beat:b,progress:clamp((local-frozen)/(b.end-b.start-b.hold)),holding:frozen>0&&frozen<b.hold};
+  }
+  function frozenBetween(plan,a,b){
+    let frozen=0;
+    for(const beat of plan.beats)if(beat.hold)frozen+=Math.max(0,Math.min(b,beat.freezeAt+beat.hold)-Math.max(a,beat.freezeAt));
+    return frozen;
+  }
   function profile(event,cmd={},unit={}) {
+    if(event.thief||cmd.thiefStyle||global.CaladorThiefCombat?.jobs?.[unit.jobId])return thiefProfile(event,cmd,unit);
     const spell=cmd.spell,name=event.action||'',target=spell?.target||'',attached=spell?.effects||[];
     const seed=hash(spell?.id||cmd.id+name);
     const schoolId=spell?.category || event.category || jobSchool[unit.jobId] || (event.magic?'SPECIAL':'STEEL');
@@ -287,7 +340,7 @@
     if(f.delivery==='vortex'||f.delivery==='pulse')ellipse(c,p[2],at.x,at.y,spread,spread*.75,t,.9*TAU);
   }
   function commandFloor(c,f,at,stage,t,emitter) {
-    if(f.melee)return;
+    if(f.melee||f.thief)return;
     const casting=stage==='prepare'||stage==='travel';
     if(!emitter && ['single','self'].includes(f.area) && !['eruption','fall','summon','aura','pulse','vortex'].includes(f.delivery))return;
     const grow=stage==='prepare'?.28+t*.65:stage==='return'?1-t*.48:1;
@@ -299,6 +352,7 @@
     }
   }
   function field(c,f,at,stage,t) {
+    if(f.thief)return;
     if(f.melee || stage!=='hit' && stage!=='return')return;
     const large=f.tier>=3||['fall','vortex','eruption','summon'].includes(f.delivery);
     if(!large)return;
@@ -369,7 +423,69 @@
     }
     c.restore();
   }
-  function cast(c,f,src,dst,stage,t,crit) {
+  function knife(c,p,x,y,dx,dy){
+    const h=Math.hypot(dx,dy)||1,ux=dx/h,uy=dy/h;
+    const pt=(a,b)=>[x+ux*a-uy*b,y+uy*a+ux*b];
+    path(c,p[0],[pt(-7,1),pt(-5,-3),pt(1,-1.6),pt(10,0),pt(0,2),pt(-4,2)],1,true);
+    path(c,p[2],[pt(-2,-1),pt(9,0),pt(0,1.6)],1,true);
+    path(c,p[3],[pt(-1,0),pt(8,0)]);
+    path(c,p[1],[pt(-3,-3),pt(-3,3)],2);
+    path(c,p[0],[pt(-4,0),pt(-8,0)],2);
+  }
+  function smoke(c,p,at,t,r=12){
+    for(let i=0;i<7;i++){
+      const a=i*2.4,x=at.x+Math.cos(a)*(r*t+3),y=at.y-7*t+Math.sin(a)*(r*t*.47+2);
+      const size=(1-t)*3+1;c.fillStyle=p[i%2];c.fillRect(round(x-size),round(y-size),round(size*2),round(size*1.4)+1);
+      if(i%2===0)c.fillRect(round(x-size-1),round(y),2,2);
+    }
+  }
+  function thiefImpact(c,f,at,t,kind,crit){
+    const p=kind==='bleed'?thiefInks.blood:kind==='poison'?thiefInks.venom:f.palette;
+    if(f.tick||kind==='poison'||kind==='bleed'||f.thiefStyle==='poison'){
+      for(let j=0;j<6;j++){
+        const a=j*TAU/6,x=round(at.x+Math.cos(a)*(5+t*12)),y=round(at.y+Math.sin(a)*(3+t*7)+(kind==='bleed'?8*t:-6*t));
+        if(kind==='bleed')path(c,p[2],[[x,y],[x-1,y+3],[x-3,y+6]],2);
+        else {ellipse(c,p[1],x,y,2+(j%2),2+(j%2),0);c.fillStyle=p[3];c.fillRect(x-1,y-1,1,1);}
+      }
+    }else if(f.self){smoke(c,p,at,t,15);}
+    else{
+      const angle=f.seed%7+(f.thiefStyle==='flurry'?t*1.4:0),r=(crit||f.execution?20:13)*at.scale;
+      for(let j=0;j<(crit||f.execution?6:3);j++){
+        const a=angle+j*TAU/(crit||f.execution?6:3),cx=Math.cos(a),cy=Math.sin(a);
+        const d=r*(.3+.7*t);path(c,p[0],[[at.x+cx*d,at.y+cy*d],[at.x+cx*(d+6),at.y+cy*(d+6)]],3);
+        path(c,p[j%2+2],[[at.x+cx*d,at.y+cy*d],[at.x+cx*(d+7),at.y+cy*(d+7)]]);
+      }
+      if(t<.64)spark(c,at.x,at.y,(1-t)*5+1,p[3]);
+      if(f.execution||f.ambush)ribbon(c,p,at.x,at.y,at.dir||1,16+t*13,2.8,4.9,2.5);
+    }
+  }
+  function thiefCast(c,f,src,dst,stage,t,crit,kind){
+    const p=f.palette;
+    if(stage==='travel'&&f.delivery==='knife'){
+      const x=mix(src.x,dst.x,t),arc=Math.sin(PI*t),y=mix(src.y,dst.y,t)-arc*10;
+      const dx=dst.x-src.x,dy=dst.y-src.y-Math.cos(PI*t)*31;
+      for(let i=1;i<=3;i++){
+        const q=Math.max(0,t-i*.04);
+        path(c,p[i===1?2:1],[[mix(src.x,dst.x,q),mix(src.y,dst.y,q)-Math.sin(PI*q)*10],[x,y]]);
+      }
+      knife(c,p,x,y,dx,dy);
+    }else if(stage==='travel'&&f.delivery==='mist'){
+      smoke(c,p,{x:mix(src.x,dst.x,t),y:mix(src.y,dst.y,t)-Math.sin(PI*t)*9},t,10);
+    }else if(stage==='travel'&&(f.self||f.clone)){
+      smoke(c,p,f.clone?dst:src,t,17);
+    }else if(stage==='hit')thiefImpact(c,f,dst,t,kind,crit);
+  }
+  function silhouetteAura(c,at,style,ms,reduced){
+    const p=style==='reaper'?thiefInks.venom:thiefInks.shadow, t=reduced?0:ms*.001;
+    c.save();c.globalAlpha*=style==='reaper'?.70:.53;
+    for(let i=0;i<8;i++){
+      const phase=(i*.137+t*.32)%1,a=i*2.4,y=at.ground-2-phase*(style==='reaper'?27:12),x=at.x+Math.cos(a+phase)*at.radius;
+      const n=phase<.55?2:1;c.fillStyle=p[i%3];c.fillRect(round(x),round(y),n,n+1);
+    }
+    c.restore();
+  }
+  function cast(c,f,src,dst,stage,t,crit,kind) {
+    if(f.thief){thiefCast(c,f,src,dst,stage,t,crit,kind);return;}
     if(f.melee){if(stage==='hit')impact(c,f,dst,t,crit);return;}
     if(stage==='travel') {
       if(f.delivery==='aura'||f.delivery==='summon') {
@@ -397,6 +513,7 @@
   }
   function emitter(c,f,src,stage,t) {
     if(f.melee||stage!=='prepare')return;
+    if(f.thief){if(f.self||f.clone)smoke(c,f.palette,src,t,10);else if(t>.48)spark(c,src.x,src.y,1+2*t,f.palette[2]);return;}
     const r=(3+t*(4+f.tier))*src.scale, x=src.x+src.dir*3,y=src.y-3;
     sigil(c,f,x,y,r,t*2+f.variant);
     for(let j=0;j<2+Math.min(f.tier,3);j++) {
@@ -404,5 +521,5 @@
       spark(c,x+d*Math.cos(a),y+d*Math.sin(a),1,f.palette[2]);
     }
   }
-  global.CaladorBattleEffects=Object.freeze({profile,weapon,commandFloor,field,cast,emitter});
+  global.CaladorBattleEffects=Object.freeze({profile,weapon,commandFloor,field,cast,emitter,silhouetteAura,hitTimeline,hitMoment,frozenBetween});
 })(globalThis);

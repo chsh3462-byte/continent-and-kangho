@@ -15,7 +15,9 @@
     ['throne','아크리치의 왕좌','throne',51,100,'#c5aadf'],
     ['holy','성국','basilica',412,45,'#ffe4a6'],
     ['battlefield','무한 전쟁터','war',278,197,'#e7a578'],
-    ['hideout','이교도 은신처','hideout',69,176,'#af9abc']
+    ['hideout','이교도 은신처','hideout',69,176,'#af9abc'],
+    ['guild','도적 길드','hideout',167,100,'#e7bb81'],
+    ['darkSanctum','어둠의 성소','shrine',112,187,'#bab0ee']
   ].map(([id,name,kind,mx,my,color])=>Object.freeze({id,name,kind,mx,my,color}));
   const locations=new Map(sites.map(s=>[s.id,s]));
   const hubZones=Object.freeze({
@@ -39,7 +41,9 @@
     throne:     {name:'오르셴',role:'왕좌의 시종장',x:302,y:169,period:4200,light:.46},
     holy:       {name:'루시아',role:'성당의 종지기',x:315,y:174,period:2400,light:.72},
     battlefield:{name:'하겐',role:'전장 보급관',x:300,y:176,period:2900,light:-.60},
-    hideout:    {name:'미라',role:'밤길의 정보상',x:303,y:175,period:3600,light:.50}
+    hideout:    {name:'미라',role:'밤길의 정보상',x:303,y:175,period:3600,light:.50},
+    guild:      {name:'렌',role:'길드 시험관',x:304,y:173,period:2900,light:.54},
+    darkSanctum:{name:'누아',role:'밤의 파수꾼',x:299,y:174,period:4200,light:-.55}
   });
   const residentFrames=new Map(), residentLoads=new Map();
   function loadResident(id){
@@ -56,12 +60,24 @@
     return residentLoads.get(id);
   }
   const continentUrl=source ? new URL('./art/regions/continent.webp',source).href : 'game/art/regions/continent.webp';
+  const customHubs=new Set(['guild','darkSanctum']),customArt=new Map();
+  function loadHub(id){
+    if(!customHubs.has(id))return window.CaladorScenery?.load(hubZones[id])||Promise.resolve(null);
+    if(!customArt.has(id)){
+      const request=new Promise(resolve=>{
+        const img=new Image();img.onload=()=>resolve(img);
+        img.onerror=()=>{customArt.delete(id);resolve(null);};img.src=assetUrl('hubs/'+id+'.webp');
+      });
+      customArt.set(id,request);
+    }
+    return customArt.get(id);
+  }
   const roadPairs=[
     ['academy','barracks'],['academy','altar'],['academy','forest'],['academy','archive'],
     ['forest','throne'],['forest','altar'],['barracks','tower'],['barracks','graveyard'],
     ['altar','shrine'],['shrine','holy'],['holy','tower'],['graveyard','battlefield'],
     ['abyss','battlefield'],['tower','abyss'],['archive','hideout'],['archive','graveyard'],
-    ['throne','hideout']
+    ['throne','hideout'],['academy','guild'],['guild','archive'],['hideout','darkSanctum'],['darkSanctum','graveyard']
   ];
   function rng(seed) {
     let state=seed>>>0;
@@ -488,7 +504,9 @@
     throne:      {horizon:115,tint:'174,140,193',motif:'stone',side:-1},
     holy:        {horizon:102,tint:'247,216,158',motif:'lamp',side:-1},
     battlefield: {horizon:101,tint:'198,154,122',motif:'standard',side:1},
-    hideout:     {horizon:113,tint:'189,128,173',motif:'lamp',side:1}
+    hideout:     {horizon:113,tint:'189,128,173',motif:'lamp',side:1},
+    guild:       {horizon:111,tint:'221,166,100',motif:'books',side:-1},
+    darkSanctum: {horizon:113,tint:'153,151,198',motif:'lamp',side:1}
   };
   const depthScenes=new Map();
   function surface(width,height) {
@@ -644,6 +662,7 @@
     const sheet=residentFrames.get('stations');
     if(!sheet)return;
     const n=sites.indexOf(site),who=residents[site.id];
+    if(n>=stationSizes.length)return;
     const y=who.y+8,depth=groundDepth(y,horizon);
     const size=Math.round(stationSizes[n]*(.82+.24*depth));
     const x=Math.round(who.x+(n%3===1?1:-1)*(size*.47+2)+camera.x*depth);
@@ -843,7 +862,7 @@
       const redrawWhenReady=img=>{if(img && ticket===artTicket && !disposed && !map && site.id===id && job===kind)paint();};
       for(const key of [id,'stations'])if(!residentFrames.has(key))loadResident(key).then(redrawWhenReady);
       if(window.CaladorActors?.load && !window.CaladorActors.ready?.(kind))window.CaladorActors.load(kind).then(redrawWhenReady);
-      if(!nativeHubArt.has(id) && window.CaladorScenery)window.CaladorScenery.load(hubZones[id]).then(img=>{
+      if(!nativeHubArt.has(id))loadHub(id).then(img=>{
         if(img)nativeHubArt.set(id,img);
         redrawWhenReady(img);
       });

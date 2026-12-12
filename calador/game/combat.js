@@ -91,6 +91,7 @@
   mage('archlich','아크리치',1.5,2.2,1.9,300,skill('soulCrush','사령 지배 · 영혼 압살',6.5,0,{area:'all',shield:.3}));
   mage('warlock','워록',1.25,1.6,1.5,190,skill('hellgate','지옥문 개방',3.5,0,{area:'all',dot:1,turns:3}));
   mage('demonContractor','악마 계약자',1.4,1.9,1.8,260,skill('demonGod','마신 강림',4.6,0,{area:'all',buffs:{atk:.4},turns:3}));
+  Object.assign(jobs,global.CaladorThiefCombat?.jobs);
 
   function dampen(raw,def,pen=0) { return Math.max(1,round(raw * 100 / (100 + Math.max(0,def) * (1-clamp(pen,0,1))))); }
   function actor(template, id) {
@@ -192,7 +193,7 @@
     const baseAtk=20+level*4.5+stat*3.5;
     const hero=actor({name:profile.name || spec.name,jobId,maxHp:(500+level*45+stat*30)*spec.hp,
       atk:round(baseAtk*spec.atk),def:round((10+level*3+stat*2.5)*spec.def),spd:round((20+level*.3)*(1+(spec.spd || 0)))},'hero');
-    const nonMana=sacred.includes(jobId) || jobId==='dullahan';
+    const nonMana=sacred.includes(jobId) || jobId==='dullahan' || spec.thief;
     hero.maxMp=nonMana ? 0 : round((40+level*2+stat)*(spec.mp || 1));
     hero.mp=hero.maxMp; hero.power=jobId==='dullahan'?100:50;
     hero.ult=0; hero.phase=1; hero.noCooldownTurns=0; hero.runes=[];
@@ -224,6 +225,8 @@
     const animate=options.animate || (async()=>{}), notify=()=>options.update?.(state);
     let disposed=false, busy=false, lastElement='', elementCount=0, chainHistory=[], lastSpell=null,actionSerial=0;
     let attribution={element:'',damageSource:'physical'};
+    const rogue=spec.thief?global.CaladorThiefCombat.create({hero,spec,stats,state,rng,alive:aliveEnemies,attack:attackValue,
+      defense,dampen,hurt,heal,value,mark,log,charge,deathChecks,attribute(element,damageSource){attribution={element,damageSource};}}):null;
     const shotContext=(target,extra={})=>({target,unit:target,caster:hero,hero,targets:aliveEnemies(),profile,
       turn:state.round,previousElement:lastElement,rng,value,attackValue,defense,isCursed,hasDebuff,speed,
       heal,mana,shield,charge,mark,removeMarks,addStatus,hurt,dampen,addRune,log,state,summonAction,...extra});
@@ -245,11 +248,11 @@
       }
       return Math.max(1,n*(1+value(unit,'atk')));
     }
-    function defense(unit) {return unit===hero && jobId==='dullahan' && hero.phase===2 ? 0 : Math.max(0,unit.def*(1+value(unit,'def')));}
+    function defense(unit) {return unit===hero && jobId==='dullahan' && hero.phase===2 ? 0 : Math.max(0,unit.def*(1+value(unit,'def')-(rogue?.defLoss(unit)||0)));}
     function gainSoul(n) { if(jobId==='death' && n>0) {hero.temp+=n;charge(12*n);} }
     function heal(unit,n) {
       if(!unit.hp) return;
-      const amount=Math.max(0,round(n*(1+value(unit,'healing'))));
+      const amount=Math.max(0,round(n*(1+value(unit,'healing'))*(rogue?.healing(unit)??1)));
       if(value(unit,'healReverse')) {unit.hp=Math.max(0,unit.hp-amount);return;}
       const missing=unit.maxHp-unit.hp;
       unit.hp+=Math.min(missing,amount);
@@ -265,6 +268,7 @@
     function deathChecks(action) {
       for(const e of enemies) if(e.hp===0 && !e.defeated) {
         e.defeated=true;
+        rogue?.onKill(e);
         if(!e.conjured) stats.kills.push({id:e.sourceId,monsterId:e.monsterId,name:e.name,kind:e.kind,rank:e.rank,
           raceTags:[...(e.raceTags||[])],element:e.lastHit?.element || action?.category || '',
           damageSource:e.lastHit?.damageSource || 'physical',cursed:isCursed(e),zoneId:enc.zoneId,isBoss:e.isBoss,
@@ -286,7 +290,7 @@
     }
     function hurt(target,n,source,pierce=false,mods={}) {
       if(value(target,'invincible') && !mods.ignoreInvincible) return 0;
-      const damage=Math.max(1,round(n*clamp(1-value(target,'damageReduction'),.05,2)*(1+value(target,'vulnerability'))));
+      const damage=mods.immediate?target.hp+target.shield:Math.max(1,round(n*clamp(1-value(target,'damageReduction'),.05,2)*(1+value(target,'vulnerability'))));
       const absorbed=pierce && target.patternId!=='archlichGauge'?0:Math.min(target.shield,damage);
       if(absorbed) {target.shield-=absorbed;if(target===hero && jobId==='templar') charge(15);}
       const recipient=target===hero && hero.phase===3 && hero.head ? hero.head : target;
@@ -341,7 +345,7 @@
     }
     function allCommands() {
       const valak=aliveEnemies().some(e=>e.patternId==='archlichGauge');
-      if(valak && !spec.magic && !['adventurer','death','dullahan'].includes(jobId) && !profile.valakOffer && !stats.valakOffer)
+      if(valak && !spec.magic && !spec.thief && !['adventurer','death','dullahan'].includes(jobId) && !profile.valakOffer && !stats.valakOffer)
         return [skill('acceptValak','아크리치의 제안 수락',0,0,{choice:'accept',description:'발라크의 시련을 받아들입니다.'}),
           skill('refuseValak','아크리치의 제안 거부',0,0,{choice:'refuse',description:'왕좌의 파갑 공격을 견디는 시련에 도전합니다.'})];
       const list=[strike,defend,...spec.skills,...lockedSpells.map(spellCommand)];
@@ -360,7 +364,7 @@
       const affinity=jobId==='elementalist' && elemental.includes(a.category) ? .85 : 1;
       return Math.max(0,Math.ceil((a.mp || 0)*affinity*Math.max(0,1+value(hero,'manaCost'))));
     }
-    function energyCost(a) {return round((a.holy || a.demonic || 0)*(hero.noCooldownTurns>0?.5:1));}
+    function energyCost(a) {return spec.thief?(a.energyCost||0):round((a.holy || a.demonic || 0)*(hero.noCooldownTurns>0?.5:1));}
     function commands() {
       return allCommands().map(a=>{
         const cooldown=hero.noCooldownTurns ? 0 : hero.cd[a.id] || 0;
@@ -370,7 +374,7 @@
         else if(cooldown) reason='재사용 '+cooldown+'턴';
         else if(a.detonate && !hero.runes.length) reason='룬 필요';
         else if(mpCost(a)>hero.mp) reason='MP 부족';
-        else if(energyCost(a)>hero.power) reason=(a.holy?'신성력':'마기')+' 부족';
+        else if(energyCost(a)>(spec.thief?hero.energy:hero.power)) reason=(spec.thief?'기력':a.holy?'신성력':'마기')+' 부족';
         else if(value(hero,'silence') && (a.spell || a.ult)) reason='침묵';
         return {...a,enabled:!reason,reason,mpCost:mpCost(a),energyCost:energyCost(a)};
       });
@@ -470,6 +474,7 @@
       return bonus*(1+value(hero,'fusion'))*(1+value(hero,'matk'))*(1+value(hero,'spellBoost'));
     }
     function resolveHero(a,target) {
+      if(rogue && !a.choice)return rogue.action(a,target);
       hero.blockCharge=!!a.ult; const hits=[], harmed=new Set();
       attribution={element:a.category || 'PHYSICAL',damageSource:a.spell || a.id==='trainingBolt'?'spell':'physical'};
       if(a.choice) {
@@ -623,7 +628,7 @@
         if(i<5) {
           const guard=actor({name:'소환된 해골 근위병',maxHp:round(enemy.maxHp*.18),atk:round(enemy.atk*.55),def:round(enemy.def*.55),
             kind:'undead',raceTags:['UNDEAD'],element:'DARK',rank:'normal',conjured:true,row:1,spd:enemy.spd-1,patternId:'strike',index:i},'enemy-'+i);
-          enemies[i]=guard;log('해골 근위병이 후열에 합류했습니다.');
+          enemies[i]=guard;rogue?.initEnemy(guard);log('해골 근위병이 후열에 합류했습니다.');
         }
       }
       if(a.sealUlt) enemy.sealThrough=hero.turns+1;
@@ -631,11 +636,14 @@
     function resolveEnemy(enemy) {
       if(enemy.patternId) {
         const a=intent(enemy,false),hits=[];
+        const area=rogue?.isArea(a)||false;
+        let connected=false;
         enemyBuffs(enemy,a);
-        for(let i=0;i<(a.hits || 1) && a.power>0 && hero.hp;i++) {
+        for(let i=0;i<(a.hits || 1) && a.power>0 && hero.hp && enemy.hp;i++) {
           const target=hero.phase===3?'rearHead':'hero';
+          if(rogue?.enemyAvoids(enemy,area,hits))continue;
           const evade=clamp((spec.evasion || 0)+value(hero,'evasion')-value(enemy,'accuracy'),0,1);
-          if(evade>0 && rng()<evade) {
+          if(!rogue && evade>0 && rng()<evade) {
             if(jobId==='phantom') {charge(45);mark(hero,'counter',2,{riposte:.3});}
             hits.push({id:target,text:'회피'});continue;
           }
@@ -644,11 +652,14 @@
           const element=a.element || enemy.element, resist=element==='FIRE' ? value(hero,'fireResist')+(['dragon','dragonLord'].includes(jobId)?.5:0) : 0;
           const power=a.power*(enemy.rank==='elite'?1.12:enemy.rank==='guardian'?1.18:1);
           const raw=attackValue(enemy)*power*(1-clamp(resist,0,.9))*(crit?(jobId==='juggernaut'?1.35:1.5):1);
-          const damage=hurt(hero,dampen(raw,defense(hero)),enemy,false,{colossus:!!a.colossus});
+          connected=true;
+          const damage=hurt(hero,dampen(raw*(rogue?.incoming(area)??1),defense(hero)),enemy,false,{colossus:!!a.colossus});
           stats.lowestDefensePercent=Math.min(stats.lowestDefensePercent,round(100*defense(hero)/Math.max(1,hero.def)));
           if(a.drain) heal(enemy,damage*a.drain);
           hits.push({id:target,damage,crit});deathChecks(null);
         }
+        if(rogue && a.power && !connected)return {source:enemy.id,targets:hits,action:a.name,magic:!!(a.magic||a.element),category:a.element||enemy.element,
+          thief:{skillId:'evasion',style:'evade',ambush:false,execution:false}};
         if(a.dot) mark(hero,enemy.id+'-dot',2,{dot:attackValue(enemy)*a.dot},true);
         for(const key of ['root','silence','curse']) if(a[key]) addStatus(hero,key,a[key]);
         if(a.reverse) addStatus(hero,'healReverse',a.reverse);
@@ -659,7 +670,11 @@
       }
       const heavy=(enemy.turns%3===0 && !value(enemy,'attackDelay') && !value(enemy,'silence'));
       const accuracy=clamp((spec.evasion || 0)+value(hero,'evasion')-value(enemy,'accuracy'),0,1);
-      if(accuracy>0 && rng()<accuracy) {
+      if(rogue){
+        const hits=[];
+        if(rogue.enemyAvoids(enemy,false,hits))return {source:enemy.id,targets:hits,action:heavy?'힘을 실은 일격':'일반 공격',thief:{skillId:'evasion',style:'evade',ambush:false,execution:false}};
+      }
+      if(!rogue && accuracy>0 && rng()<accuracy) {
         if(jobId==='phantom') {charge(45);mark(hero,'counter',2,{riposte:.3});}
         return {source:enemy.id,targets:[{id:'hero',text:'회피'}],action:'회피'};
       }
@@ -668,7 +683,7 @@
         mark(hero,'brokenArmor',2,{def:-.82},true);log('왕좌 기사의 파갑 · 2턴간 방어력 82% 감소');
       }
       const raw=attackValue(enemy)*(heavy?1.65:1)*(crit?(jobId==='juggernaut'?1.35:1.5):1);
-      const amount=hurt(hero,dampen(raw,defense(hero)),enemy);
+      const amount=hurt(hero,dampen(raw*(rogue?.incoming(false)??1),defense(hero)),enemy);
       stats.lowestDefensePercent=Math.min(stats.lowestDefensePercent,round(100*defense(hero)/Math.max(1,hero.def)));
       const target=hero.phase===3?'rearHead':'hero';
       deathChecks(null);
@@ -688,7 +703,10 @@
       }
       deathChecks(unit===hero?null:lastSpell);
     }
-    function endTurn(unit) {
+    async function endTurn(unit) {
+      if(rogue?.followDue(unit))setPhase('ACTION_RESOLVE');
+      const follow=rogue?.endTurn(unit);
+      if(follow){await present(follow,'TURN_END');if(disposed)return;}
       if(unit===hero) {
         attribution={element:hero.spirit?.toUpperCase() || '',damageSource:'summon'};
         if(jobId==='death') {
@@ -721,6 +739,13 @@
       return {outcome:state.outcome,xp:won?(enc.xp ?? 30):0,gold:won?(enc.gold ?? 8):0,stats};
     }
     function finish(out) {grimoire?.endBattle(profile);state.outcome=out;state.phase='FINISHED';state.activeId=null;notify();}
+    async function present(event,after) {
+      state.last=event;
+      const hitSum=event.targets.reduce((n,h)=>n+(h.damage||0),0);
+      log(event.action+(hitSum?'  '+hitSum+' 피해':''));
+      setPhase('ANIMATION_QUEUE');await animate(event,state);
+      if(!disposed)setPhase(after);
+    }
     async function resolveTurn(unit,a,target) {
       actionSerial++;
       setPhase('ACTION_RESOLVE');
@@ -731,7 +756,8 @@
       setPhase('ANIMATION_QUEUE');
       await animate(event,state);
       if(disposed) return;
-      setPhase('TURN_END');endTurn(unit);
+      setPhase('TURN_END');await endTurn(unit);
+      if(disposed)return;
       const out=outcome();if(out) finish(out);
     }
     function speed(unit) {
@@ -749,10 +775,17 @@
         const id=state.queue.shift(),unit=id==='hero'?hero:targetById(id);
         if(!unit?.hp) continue;
         state.activeId=id;setPhase('TURN_START');startTurn(unit);
+        const stoppedByStatus=['freeze','stun','root','fear'].some(k=>value(unit,k));
+        if(rogue && unit===hero && unit.hp && !outcome()){
+          if(!stoppedByStatus && rogue.delayedDue())setPhase('ACTION_RESOLVE');
+          const delayed=rogue.startTurn(unit,!stoppedByStatus);
+          if(delayed){await present(delayed,'TURN_START');if(disposed)return;}
+        }
         const out=outcome();if(out) {finish(out);return;}
         if(!unit.hp) continue;
-        if(['freeze','stun','root','fear'].some(k=>value(unit,k))) {
-          log(unit.name+' 행동 불가');setPhase('TURN_END');endTurn(unit);
+        if(stoppedByStatus) {
+          log(unit.name+' 행동 불가');setPhase('TURN_END');await endTurn(unit);
+          if(disposed)return;
           const stopped=outcome();if(stopped) finish(stopped);continue;
         }
         if(unit===hero) {setPhase('INPUT_WAIT');return;}

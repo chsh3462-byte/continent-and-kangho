@@ -1,0 +1,13 @@
+.thief-preview {width:min(730px,94vw)}
+.thief-preview .modal-head button {background:transparent;border:0;color:var(--paper);font-size:24px;cursor:pointer}
+.thief-preview canvas {display:block;width:100%;height:auto;background:#29343a;image-rendering:pixelated}
+.thief-controls {display:grid;grid-template-columns:2fr 2fr 1fr 1fr;align-items:end;gap:12px;padding:17px 22px 20px}
+.thief-controls label {display:grid;gap:5px;font-size:12px;color:var(--muted)}
+.thief-controls select {width:100%;min-width:0;font:inherit;font-size:14px;color:var(--paper);background:#25303a;border:1px solid #526068;border-radius:3px;padding:7px}
+.thief-controls p {grid-column:1 / 4;margin:0;align-self:center;font-size:13px;line-height:1.55}
+.thief-controls button {white-space:nowrap;justify-self:end}
+@media(max-width:580px){
+  .thief-controls {grid-template-columns:1fr 1fr;gap:9px;padding:12px}
+  .thief-controls p {grid-column:1 / -1}
+  .thief-controls button {grid-column:1 / -1}
+}

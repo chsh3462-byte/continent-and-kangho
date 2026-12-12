@@ -31,4 +31,15 @@
 .bt-target .bt-rank{display:block;padding-top:2px;font-size:10px;font-weight:400;color:#b3c0b7}.bt-target strong{text-align:left}.bt-targets:has(.bt-target:nth-child(4)) .bt-target{flex-basis:135px}
 .calador-spell-icon{display:inline-block;flex:none;image-rendering:pixelated;background-repeat:no-repeat;background-color:#151920;vertical-align:middle}
 .gr-spell-heading{display:flex;align-items:center;gap:10px}.gr-spell-heading .gr-name{margin-bottom:0}
+.bt-meter.energy .bt-track i{background:#91c78d}
+.bt-comborow{display:flex;align-items:center;justify-content:space-between;margin-top:12px;color:#c2c8bf;font-size:12px}
+.bt-combo{display:inline-flex;gap:5px;align-items:center;padding:3px 1px}
+.bt-combo i{display:block;width:6px;height:6px;background:#263236;transform:rotate(45deg);border:1px solid #777766}
+.bt-combo i.filled{background:#e9c678;border-color:#fff0b0}
+.bt-target .bt-stacks{display:flex;flex-wrap:wrap;gap:3px;margin-top:4px}
+.bt-target .bt-stack{display:inline-block;font-size:10px;line-height:1.4;font-weight:500;padding:0 4px;border:1px solid #536264;border-radius:2px}
+.bt-target .markStacks{color:#f2d494}.bt-target .poisonStacks{color:#b9dc8c}.bt-target .bleedStacks{color:#eea1a3}
+.bt-status.bt-rogue-state{color:#cdb4e8}
+.bt-thief-report{margin:8px 0 2px!important;padding:6px 0;color:#e7d4ad;line-height:1.48;font-size:12px;overflow-wrap:anywhere}
+.bt-thief-report[hidden]{display:none}
 .gr-slot-choice .calador-spell-icon{margin-right:6px}.bt-action.bt-spell{display:grid;grid-template-columns:26px minmax(0,1fr);column-gap:7px;justify-content:initial;align-content:center}.bt-action.bt-spell .calador-spell-icon{grid-row:1/3;align-self:center}

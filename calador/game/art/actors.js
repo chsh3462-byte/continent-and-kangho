@@ -2115,6 +2115,18 @@ const schools = [
   ['warlock','워록','#bb7998','hood','talisman'], ['demonContractor','악마 계약자','#ee9679','crown','talisman']
 ];
 const aliases = new Map([['모험가','adventurer'], ['마법사','mage'], ['견습 마법사','mage']]);
+const thiefVisuals = {
+  thief: ['#a98047','none'], assassin: ['#695b86','hood'], venomancer: ['#70975b','wrap'],
+  trickster: ['#52a3a1','none'], nightblade: ['#4c6590','hood'], phantom_dagger: ['#80b7cd','wrap'],
+  bloodweaver: ['#b85166','pin'], venomlord: ['#478b66','crown'], shadowwalker: ['#73618a','hood'],
+  shadow_lord: ['#796284','crown'], one_strike_slayer: ['#c9bb9a','knot'], venom_avatar: ['#659572','hood'],
+  illusion_master: ['#b78962','crown'], nightstalker: ['#6476a9','hood'], abyssal_reaper: ['#836b9e','hood']
+};
+for (const [id,[dye,head]] of Object.entries(thiefVisuals)) {
+  const definition=globalThis.CaladorAdvancement?.thiefJobsData?.[id];
+  if(definition)aliases.set(definition.name,id);
+  jobs[id]={cloth:[.32,.53,.78,1].map(factor=>shade(dye,factor)),hair:jobs.rogue.hair,head,weapon:'knife'};
+}
 for (const [id, name, dye, head, weapon] of schools) {
   aliases.set(name, id);
   jobs[id] = { cloth: [.32,.53,.78,1].map(factor => shade(dye, factor)), hair:jobs.mage.hair,head,weapon };
@@ -2123,8 +2135,17 @@ for (const [id, spec] of Object.entries(knightVisualSpecs)) aliases.set(spec.nam
 
 // Full-body game artwork is sampled into a small skinned mesh once. The renderer
 // moves the head, casting arm, offhand, cape and feet around their own pivots.
-const heroIds=new Set(['adventurer','mage',...schools.map(([id])=>id),...Object.keys(knightVisualSpecs)]);
+const heroIds=new Set(['adventurer','mage',...schools.map(([id])=>id),...Object.keys(knightVisualSpecs),...Object.keys(thiefVisuals)]);
 const heroImages=new Map(), heroFrames=new Map();
+// Signature plates carry pictured props (smoke pellet, chalice, mask, spectral
+// knives). Other offensive actions use the extended weapon plate.
+const thiefSignatureArt=new Set([
+  '연막 회피','은신 절개','그림자 처형','독안개 살포','역병 폭발','미끼 분신','혼란의 덫','환영 교란극',
+  '급소 절단','흑야의 일섬','공간 비약','천검 난무','혈흔 폭발','진홍의 학살자','만독의 성배','심연의 독무',
+  '암영 분신','그림자 교환','암흑의 군도','암영 결계','무영의 종말','비도 멸절','필살: 천리일격',
+  '역병의 화신','혈독 대폭발','아포칼립스 톡신','다중 환영군','시선 역전','신기루 대극장',
+  '그림자 사냥개','밤의 지배자: 영겁암살','심연의 낫 절단','심연의 종말: 사신강림'
+]);
 const actorScript=typeof document!=='undefined'?document.currentScript?.src:'';
 const heroId=name=>aliases.get(name)||name;
 const partName=pose=>pose==='attack'?'attack':['skill','ultimate'].includes(pose)?'skill':'idle';
@@ -2163,6 +2184,10 @@ function loadHero(name,pose='idle'){
 function heroReady(name,pose='idle'){return !!heroImages.get(heroId(name)+'/'+partName(pose))?.image;}
 function heroHeight(id){
   if(id==='adventurer')return 49;
+  if(Object.hasOwn(thiefVisuals,id)){
+    const level=globalThis.CaladorAdvancement?.thiefJobsData?.[id]?.level||4;
+    return level>=150?55:level>=80?53:50;
+  }
   const tier=tiers[id];
   if(tier===4 || tier==='hidden'||['archlich','demonContractor','lich','sage','runeMaster'].includes(id))return 56;
   if(tier===3||['archmage','necromancer','elementalMaster','warlock','runeMage'].includes(id))return 53;
@@ -2258,6 +2283,14 @@ function actionStyle(id,pose,o){
   if(pose!=='attack' && pose!=='skill' && pose!=='ultimate')return pose;
   const supplied=String(o.technique||'').toLowerCase(),label=String(o.actionName||'');
   const school=String(o.school||'').toLowerCase();
+  if(Object.hasOwn(thiefVisuals,id)){
+    if(/투척|살포|비도|덫|성배/.test(label))return 'knifeThrow';
+    if(/장막|결계|교환|연막|은신|분신|집중|회피/.test(label))return 'veil';
+    if(/난무|연무|군도|천검/.test(label))return 'flurry';
+    if(/폭발|독무|톡신|극장|역전/.test(label))return 'hex';
+    if(/낫|학살|종말/.test(label))return 'heavy';
+    return 'thrust';
+  }
   if(/guard|block|brace|방패|수호|방벽|강철 피부/.test(supplied+' '+label))return 'guard';
   if(/heal|bless|buff|support|회복|축복|기도/.test(supplied+school+label))return 'bless';
   if(/summon|spirit|소환|정령왕|사령 군단/.test(supplied+label))return 'summon';
@@ -2306,6 +2339,16 @@ function puppetPose(style,t,ambient,keyPose,reduced){
     k.bodyY=5.2*rise-1.2*Math.sin(t*Math.PI);k.headY=2.8*rise;k.headTilt=-.07*rise;
     k.armY=4.4*rise-2.5*strike;k.offY=4.2*rise-3*strike;
     k.capeX=2.8*follow;k.capeY=-1.2*strike;k.tilt=-.07*rise;k.stance=1.6*rise;
+  }else if(style==='knifeThrow'){
+    k.bodyX=-2.4*wind+3.8*strike;k.bodyY=1.7*wind-1.4*strike;
+    k.headX=-wind+1.1*strike;k.armX=power*(-5.2*wind+8.3*strike);
+    k.armY=power*(-4.5*wind-1.7*strike);k.angle=power*(-.56*wind+.50*strike);
+    k.offX=2*wind-3*strike;k.capeX=2*wind-3.1*follow;k.stance=1.8*strike;
+    k.tilt=-.07*wind+.105*strike;
+  }else if(style==='veil'){
+    k.bodyY=1.7*wind+2.4*strike;k.headY=.8*wind+1.2*strike;
+    k.armY=-3*strike;k.armX=-2.8*strike;k.offX=2.1*strike;k.offY=-3.2*strike;
+    k.capeX=2.3*follow;k.capeY=-1.6*strike;k.headTilt=-.045*strike;k.stance=1.2*strike;
   }else if(style==='guard'){
     k.bodyX=-1.8*wind-.7*strike;k.bodyY=2.9*(wind+strike);k.headY=wind;
     k.offY=-4*wind-4*strike;k.offX=3.5*strike;k.armX=-2.1*wind;
@@ -2466,7 +2509,13 @@ function drawIllustrated(c,id,dir,pose,frame,ambientFrame,clock,o) {
   const yaw=[-.62,-.16,.72,.23,-.9,.22,.72,0][dir] || 0;
   const mirror=dir>0&&dir<4;
   const blink=!reduced && pose==='idle' && Number.isFinite(clock) && clock%3870>3710;
-  const part=partName(pose),t=frame/poseSteps;
+  let part=partName(pose);
+  // Keep the illustrated contact consistent in combat and the journal. A dagger
+  // thrust uses the extended weapon plate; the smoke pellet uses the free hand.
+  if(Object.hasOwn(thiefVisuals,id)&&part!=='idle'&&o.actionName){
+    part=thiefSignatureArt.has(o.actionName)?'skill':'attack';
+  }
+  const t=frame/poseSteps;
   const reaction=pose==='attack'||pose==='skill'||pose==='ultimate';
   const hot=reaction?resolutionPuppet(heroImages.get(id+'/'+part),d):null;
   const transfer=hot?ramp(.32,.47,t)*(1-ramp(.73,.87,t)):0;

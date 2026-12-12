@@ -118,6 +118,8 @@ const SITES = {
     color: '#b98fc9',
     kind: 'banner',
   },
+  guild:{name:'도적 길드',description:'길드 시험 · 분과 의뢰 · 단검 실기',x:376,y:351,color:'#cba56e',kind:'banner'},
+  darkSanctum:{name:'어둠의 성소',description:'나이트스토커의 그림자 시련',x:277,y:488,color:'#afa2df',kind:'altar'},
 };
 const KNIGHT_SITES = {
   knight: 'barracks',
@@ -209,6 +211,34 @@ const SPIRITS = {
 };
 const SPIRIT_GRADES = ['하급', '중급', '상급', '정령왕'];
 const mageJobsData=Object.fromEntries(rows.map(([id,name,parents,level])=>[id,{name,parents,level}]));
+
+// The book specifies milestone types but leaves the cumulative thresholds to balance.
+const THIEF_BALANCE=Object.freeze({ambushes:8,bleedApplications:16,poisonDamage:2000,
+  stealths:5,evades:8,hiddenAmbushes:18,hiddenEvades:20,hiddenCrits:24,hiddenPoison:4000,hiddenExecutions:3});
+const B=THIEF_BALANCE;
+const fourthThieves=['shadow_lord','one_strike_slayer','venom_avatar','illusion_master'];
+const thiefMetrics=['ambushes','stealths','evades','crits','multiHits','bleedApplications','poisonDamage','executions','marksSpent','decoys'];
+const thiefRules=[
+  ['thief','도적',['adventurer'],4,'guild','길드 시험에서 연습용 파수 인형을 꺾으세요.','guildExam'],
+  ['assassin','암살자',['thief'],30,'guild','길드의 밀서를 금지된 서고에 전달하고 길드에 보고하세요.','letterReport'],
+  ['venomancer','맹독술사',['thief'],30,'guild','길드에서 시험 독약을 제조한 뒤 맹독 피해를 주고 제조 시험을 통과하세요.','venomExam'],
+  ['trickster','트릭스터',['thief'],30,'guild','교란·함정 시험에서 미끼 분신을 사용하고 승리하세요.','trapExam'],
+  ['nightblade','나이트블레이드',['assassin'],80,'guild','은신 기습 적중','', {ambushes:B.ambushes}],
+  ['phantom_dagger','팬텀대거',['assassin'],80,'guild','길드의 연타·속도 시련에서 환영 연무를 적중하고 승리하세요.','speedExam'],
+  ['bloodweaver','블러드위버',['venomancer'],80,'guild','단검으로 출혈 부여','',{bleedApplications:B.bleedApplications}],
+  ['venomlord','베놈로드',['venomancer'],80,'guild','맹독 누적 피해','',{poisonDamage:B.poisonDamage}],
+  ['shadowwalker','섀도우워커',['trickster'],80,'guild','은신·회피 시련','',{stealths:B.stealths,evades:B.evades}],
+  ['shadow_lord','그림자 군주',['nightblade','shadowwalker'],150,'guild','해당 3차 직업으로 만렙을 달성하세요.'],
+  ['one_strike_slayer','일격필살자',['phantom_dagger','nightblade'],150,'guild','해당 3차 직업으로 만렙을 달성하세요.'],
+  ['venom_avatar','맹독의 화신',['bloodweaver','venomlord'],150,'guild','해당 3차 직업으로 만렙을 달성하세요.'],
+  ['illusion_master','환술지배자',['trickster','shadowwalker'],150,'guild','트릭스터 또는 섀도우워커로 만렙을 달성하세요.'],
+  ['nightstalker','나이트스토커',fourthThieves,150,'darkSanctum','그림자·회피 누적 후 어둠의 성소에서 밤의 시련 통과','nightTrial',{ambushes:B.hiddenAmbushes,evades:B.hiddenEvades}],
+  ['abyssal_reaper','아비설 리퍼',['shadow_lord','one_strike_slayer','venom_avatar'],150,'abyss','치명·맹독·처형 누적 후 심연의 틈에서 금기 의식 완료','abyssRite',{crits:B.hiddenCrits,poisonDamage:B.hiddenPoison,executions:B.hiddenExecutions}]
+];
+const thiefJobsData=Object.freeze(Object.fromEntries(thiefRules.map(([id,name,parents,level,site,condition,trial='',metrics={}])=>
+  [id,Object.freeze({name,parents,level,site,condition,trial,metrics,hidden:['nightstalker','abyssal_reaper'].includes(id)})])));
+const metricNames={ambushes:'은신 기습',stealths:'은신 진입',evades:'회피',crits:'치명타',multiHits:'연타',bleedApplications:'출혈 부여',poisonDamage:'맹독 피해',executions:'처형',marksSpent:'표식 소모',decoys:'분신'};
+const meetsThiefMetrics=(s,metrics)=>Object.entries(metrics).every(([k,n])=>s.thiefRecord[k]>=n);
 
 // All progression paths, including field rewards and the training shortcuts, use these predicates.
 class JobConditionChecker {
@@ -486,16 +516,17 @@ const MAGE_CONDITIONS = {
 class CharacterProgression extends KnightTrial {
   constructor(job, saved, level = 1) {
     super();
-    const legacyRanks = job === 'mage' ? mageJobsData : RANKS;
     const valid =
       saved &&
-      (saved.rank === 'adventurer' ||
+      (saved.rank === 'adventurer' || Object.hasOwn(thiefJobsData,saved.rank) ||
         Object.hasOwn(mageJobsData, saved.rank) ||
         Object.hasOwn(RANKS, saved.rank));
     const rank = valid
       ? saved.rank
       : job === 'adventurer'
         ? 'adventurer'
+        : job === 'thief'
+          ? level >= 4 ? 'thief' : 'adventurer'
         : job === 'mage'
           ? level >= 4
             ? 'mage'
@@ -579,7 +610,7 @@ class CharacterProgression extends KnightTrial {
       this.s.worldTrials = [...new Set(Array.isArray(saved.worldTrials) ? saved.worldTrials.filter(id => typeof id === 'string').slice(0,100) : [])];
       this.s.history = Array.isArray(saved.history)
         ? saved.history
-            .filter((id) => id === 'adventurer' || RANKS[id] || mageJobsData[id])
+            .filter((id) => id === 'adventurer' || RANKS[id] || mageJobsData[id] || Object.hasOwn(thiefJobsData,id))
             .slice(-24)
         : [rank];
       this.s.spiritType = SPIRITS[saved.spiritType] ? saved.spiritType : 'fire';
@@ -592,7 +623,8 @@ class CharacterProgression extends KnightTrial {
         this.s.spiritRank = Math.min(4, 1 + Math.floor(this.s.spiritBond / 30));
     }
     this.s.advancementVersion = 1;
-    this.s.level = integer(level, 1, 150);
+    this.s.thiefRecord=Object.fromEntries(thiefMetrics.map(k=>[k,integer(valid?saved.thiefRecord?.[k]:0,0,1e9)]));
+    this.s.level = thiefJobsData[rank]?.hidden?150:integer(level, 1, 150);
     this.s.statLevel = integer(saved?.statLevel, 1, 200, 1);
     this.s.spiritRank = integer(this.s.spiritRank, 1, 4, 1);
     this.s.basic ||= !['cadet', 'adventurer'].includes(rank);
@@ -600,15 +632,15 @@ class CharacterProgression extends KnightTrial {
   }
   syncJob() {
     this.job =
-      this.s.rank === 'adventurer' ? 'adventurer' : mageJobsData[this.s.rank] ? 'mage' : 'knight';
+      this.s.rank === 'adventurer' ? 'adventurer' : thiefJobsData[this.s.rank] ? 'thief' : mageJobsData[this.s.rank] ? 'mage' : 'knight';
   }
   get name() {
     return this.s.rank === 'adventurer'
       ? novice.name
-      : (mageJobsData[this.s.rank] || RANKS[this.s.rank]).name;
+      : (thiefJobsData[this.s.rank] || mageJobsData[this.s.rank] || RANKS[this.s.rank]).name;
   }
   get hidden() {
-    return this.s.rank === 'archlich' || (this.job === 'knight' && super.hidden);
+    return !!thiefJobsData[this.s.rank]?.hidden || this.s.rank === 'archlich' || (this.job === 'knight' && super.hidden);
   }
   get maxTrainingLevel() {
     return this.hidden ? this.s.level : this.job === 'knight' ? super.maxTrainingLevel : 150;
@@ -624,20 +656,28 @@ class CharacterProgression extends KnightTrial {
       return [
         ['knight', RANKS.knight],
         ['mage', mageJobsData.mage],
+        ['thief',thiefJobsData.thief],
       ];
+    if(this.job==='thief')return Object.entries(thiefJobsData).filter(([,r])=>r.parents.includes(this.s.rank));
     return this.job === 'mage'
       ? Object.entries(mageJobsData).filter(([, r]) => r.parents.includes(this.s.rank))
       : super.routes();
   }
   siteFor(id) {
-    return mageJobsData[id] ? MAGE_SITES[id] : KNIGHT_SITES[id];
+    return thiefJobsData[id]?.site || (mageJobsData[id] ? MAGE_SITES[id] : KNIGHT_SITES[id]);
   }
   condition(id) {
+    const r=thiefJobsData[id];
+    if(r)return [r.condition,...Object.entries(r.metrics).map(([k,n])=>metricNames[k]+' '+Math.min(n,this.s.thiefRecord[k])+'/'+n)].join(' · ');
     return [MAGE_CONDITIONS[id] || RANKS[id]?.condition, WORLD_TRIALS[id]?.[1]].filter(Boolean).join(' · ');
   }
   canAdvance(id, site) {
     if (site !== this.siteFor(id) || (WORLD_TRIALS[id] && !this.s.worldTrials.includes(WORLD_TRIALS[id][0]))) return false;
     const s = this.s;
+    if(Object.hasOwn(thiefJobsData,id)){
+      const r=thiefJobsData[id];
+      return r.parents.includes(s.rank) && s.level>=r.level && (!r.trial || s.worldTrials.includes(r.trial)) && meetsThiefMetrics(s,r.metrics);
+    }
     if (this.job === 'adventurer')
       return s.level >= 4 && (id === 'knight' ? s.basic : id === 'mage' && s.academyDone);
     if (this.job === 'knight') return super.canAdvance(id);
@@ -680,6 +720,10 @@ class CharacterProgression extends KnightTrial {
     if (s.rank === 'elementalist' && chain) s.elementalChains++;
     if (s.rank === 'runeMage' && runeChain) s.runeChains++;
   }
+  recordThief(stats){
+    if(this.job!=='thief' || !stats)return;
+    for(const key of thiefMetrics)this.s.thiefRecord[key]=Math.min(1e9,this.s.thiefRecord[key]+integer(stats[key],0,1e9));
+  }
   onKill(type, details = {}) {
     const s = this.s;
     s.kills++;
@@ -718,6 +762,13 @@ class CharacterProgression extends KnightTrial {
     const s = this.s,
       items = [];
     const add = (id, label, site, ready = true) => items.push({ id, label, site, ready });
+    if(s.rank==='thief' && s.level>=30){
+      const done=id=>s.worldTrials.includes(id);
+      if(!done('letterTake'))add('letterTake','길드 밀서 받기 · 금지된 서고로 배달','guild');
+      else if(!done('letterDeliver'))add('letterDeliver','봉인된 밀서를 사서에게 전달','archive');
+      else if(!done('letterReport'))add('letterReport','사서의 수령인을 길드에 보고','guild');
+      if(!done('venomBrew'))add('venomBrew','시험 독약 제조 · 길드 지급 약재 사용','guild');
+    }
     if (['adventurer', 'apprentice'].includes(s.rank)) {
       if (!s.academyStarted) add('academyStart', '기초 마법 입문 의뢰 수락', 'academy');
       else if (!s.academyDone)
@@ -842,6 +893,9 @@ class CharacterProgression extends KnightTrial {
     const option = this.questOptions().find((q) => q.id === id);
     if (option) {
       if (!option.ready || option.site !== site) return false;
+      if(['letterTake','letterDeliver','letterReport','venomBrew'].includes(id)){
+        s.worldTrials.push(id);return true;
+      }
       if (SPIRITS[id]) {
         if (!s.contracts.includes(id)) {
           s.spiritCores -= SPIRITS[id].cores;
@@ -914,5 +968,5 @@ class CharacterProgression extends KnightTrial {
   }
 }
 
-window.CaladorAdvancement = {CharacterProgression,RANKS,mageJobsData,SPIRITS,SPIRIT_GRADES,SITES,KNIGHT_SITES,MAGE_SITES};
+window.CaladorAdvancement = {CharacterProgression,RANKS,mageJobsData,thiefJobsData,THIEF_BALANCE,SPIRITS,SPIRIT_GRADES,SITES,KNIGHT_SITES,MAGE_SITES};
 })();

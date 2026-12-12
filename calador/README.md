@@ -1,8 +1,8 @@
-# 칼라도르 0.4.2
+# 칼라도르 0.5.0
 
-모험가로 시작해 8개 권역의 사냥터 36곳과 전직 거점 13곳을 여행하는 2.5D 픽셀 턴제 RPG입니다. 기사 계열 18개 직업은 직업 기술과 궁극기를 사용하고, 마법사 계열은 9개 학파의 마법 450종을 습득하고 편성합니다.
+모험가로 시작해 8개 권역의 사냥터 36곳과 전직 거점 15곳을 여행하는 2.5D 픽셀 턴제 RPG입니다. 기사 계열 18개 직업은 직업 기술과 궁극기를 사용하고, 마법사 계열은 9개 학파의 마법 450종을 습득하고 편성합니다. 도적 계열 15개 직업은 기력과 약점 표식을 운용하며 은신 기습, 분신 협공, 맹독·출혈에 특화됩니다.
 
-[브라우저에서 바로 플레이](https://chsh3462-byte.github.io/continent-and-kangho/calador/) · [Windows x64 다운로드](https://chsh3462-byte.github.io/continent-and-kangho/calador/downloads/Calador-0.4.2-Windows-x64.zip)
+[브라우저에서 바로 플레이](https://chsh3462-byte.github.io/continent-and-kangho/calador/) · [Windows x64 다운로드](https://chsh3462-byte.github.io/continent-and-kangho/calador/downloads/Calador-0.5.0-Windows-x64.zip)
 
 ## 첫 전직
 
@@ -10,9 +10,11 @@
 
 기사는 **대륙 지도 → 기사 사관학교**에서 토벌 의뢰를 받아 몬스터 3마리를 처치하세요. Lv.4부터 1-2 사관학교 훈련장의 수석 교관 가렌(Lv.10)에 도전할 수 있습니다. **전직 수첩**에서 현재 조건과 다음 전직 거점을 확인할 수 있습니다.
 
+도적은 **대륙 지도 → 도적 길드 → 거점 의뢰**에서 시험관 렌에게 길드 입문 시험을 받습니다. 시험에서 파수 인형을 제압한 뒤 Lv.4부터 전직할 수 있습니다. Lv.30에는 암살자·맹독술사·트릭스터 분과가 열립니다. **전직 수첩 → 도적 동작 미리보기**에서 히든 전직을 포함한 15종의 자세와 기술을 확대해 볼 수 있습니다.
+
 ## 사냥과 성장
 
-13개 거점에서 주민에게 말을 걸면 그 인물이 맡은 의뢰를 볼 수 있습니다. 모험가와 33개 전직은 각자 전용 전신 도트로 대기·공격·스킬 자세를 취합니다. 마법은 학파와 대상에 따라 낙뢰, 빙주, 치유 룬 등의 효과로 표시됩니다.
+15개 거점에서 주민에게 말을 걸면 그 인물이 맡은 의뢰를 볼 수 있습니다. 모험가와 48개 전직은 각자 전용 전신 도트로 대기·공격·스킬 자세를 취합니다. 마법은 학파와 대상에 따라 낙뢰, 빙주, 치유 룬 등의 효과로 표시됩니다.
 
 거점에 도착하면 캐릭터가 네 걸음 걸어 들어옵니다. 마우스를 움직이면 지면과 전경이 원경보다 크게 움직입니다. 전투에서는 캐릭터가 무게를 싣고 공격하며, 피격 반동은 선택한 대상에게 표시됩니다. 기기의 모션 줄이기 설정으로 카메라와 대기 동작을 줄일 수 있습니다.
 
@@ -33,5 +35,5 @@ Windows x64에서 ZIP 전체를 풀고 **Calador.exe**를 실행하세요. Micro
 월드 데이터는 [world.json](game/world/world.json), 자료형은 [world.d.ts](game/world/world.d.ts)에 있습니다. `node game/world/generate.cjs --check`로 정적 데이터와 게임용 번들이 일치하는지 검사합니다. 기획서에서 이름이 비어 있던 세 구역에는 4-5 정령왕의 황혼 숲, 5-4 별빛 도서회랑, 7-4 성국 원정대의 봉인 예배당을 추가했습니다.
 
 ```sh
-node --test tests/campaign.test.cjs tests/spells.test.cjs tests/combat.cjs tests/world-ai.cjs tests/world-art.test.cjs tests/world-runtime.test.cjs
+node --test tests/*.test.cjs tests/combat.cjs tests/world-ai.cjs
 ```
