@@ -1,7 +1,6 @@
 (function(global) {
   'use strict';
   const W=480,H=240;
-  const elements={FIRE:'#ff9e63',ICE:'#b4f1ff',LIGHTNING:'#ffe88b',EARTH:'#c3a77c',WIND:'#a2edcc',SPECIAL:'#a6bbff',CURSE:'#de9fe9',BUFF:'#b4e7ad',SPIRIT:'#a0e6cb'};
   const outcomeNames={victory:'전투 승리',defeat:'전투 패배',retreat:'거점으로 철수'};
   function el(tag,className,text) {
     const n=document.createElement(tag);
@@ -189,7 +188,8 @@
     }
     shade();
     let battle,frameId=0,disposed=false,finished=false,selected='enemy-0',anim=null;
-    let clock=0,lastTime=null,lastPaint=-Infinity,visualPhase=1,wasPhylactery=false;
+    let clock=0,lastTime=null,lastPaint=-Infinity,visualPhase=1,wasPhylactery=false,beforeAction=null;
+    const fx=global.CaladorBattleEffects;
     const motionQuery=global.matchMedia?.('(prefers-reduced-motion: reduce)');
     const reduced=()=>Boolean(motionQuery?.matches);
     const art=new Map(), requested=new Set(), rigs=new WeakMap();
@@ -238,6 +238,28 @@
       return config;
     }
     function depth(y){return clamp(.83+(y-140)*.0045,.77,1.24);}
+    function camera(event,stage,p) {
+      if(!event || reduced())return {x:0,y:0,scale:1};
+      const origin=position(event.source),dest=position(anim.destinations[0]?.id || event.source);
+      const weight=stage==='prepare'?.29*ease(p):stage==='travel'?.29+.71*ease(p):stage==='return'?1-ease(p):1;
+      const subjectX=(origin.x+dest.x)*.5,subjectY=(origin.y+dest.y)*.5;
+      const strength=anim.style.tier>=4?1:.66;
+      const shake=stage==='hit' && anim.destinations.some(h=>h.damage)?Math.sin(p*TWO_PI*1.5)*(1-p)*strength:0;
+      return {x:(W*.5-subjectX)*.07*weight+shake*1.8,y:(177-subjectY)*.10*weight+shake*.7,
+        scale:1+weight*(.022+.025*strength)};
+    }
+    function drawLand(camera) {
+      if(camera.scale===1 && !camera.x && !camera.y) {c.drawImage(landscape,0,0);return;}
+      // Each consecutive band shares an exact projected boundary. This lets a flat
+      // zone painting pan more at the feet than at the horizon without exposing an edge.
+      const zoom=1+Math.max((camera.scale-1)*.71,Math.abs(camera.x)*1.72/W,Math.abs(camera.y)*1.9/H);
+      const projectY=y=>Math.round((y-H*.48)*zoom+H*.48+camera.y*(.12+.64*(y/H)**2));
+      for(let y=0;y<H;y+=12) {
+        const k=y/H,near=.12+.67*k*k,sw=Math.ceil(W*zoom);
+        const x=Math.round((W-sw)/2+camera.x*near),top=projectY(y),bottom=projectY(y+12);
+        c.drawImage(landscape,0,y,W,12,x,top,sw,bottom-top);
+      }
+    }
     function companion(hero) {
       if(hero.summoned || hero.jobId==='spirit') {
         const monsterId=spiritIds[hero.spirit] || spiritIds.fire;
@@ -248,52 +270,65 @@
       const hound=summon.id.includes('hellhound');
       return {id:'companion',monsterId:hound?'z2-2-n3':'z6-3-n1',rig:hound?'beast':'soldier',name:'소환수'};
     }
-    function model(unit,s,event,stage,p) {
+    function model(unit,s,event,stage,p,cam) {
       const hero=unit===s.hero,head=unit.id==='rearHead',ally=unit.id==='companion',player=hero||head;
       let {x,y}=position(unit.id);
       const {rig:detected,seed,period}=player || ally?{rig:'soldier',seed:.21,period:1600}:snapshot(unit);
       const rig=unit.rig || detected;
       const wave=reduced()?0:Math.sin(TWO_PI*(clock/period+seed));
       const dir=player||ally ? 1 : -1;
-      const source=event?.source===unit.id, contact=event?.targets.find(t=>t.id===unit.id);
-      const hit=contact && stage==='hit', recovery=contact && stage==='return';
-      const missed=!!contact?.text;
+      const source=event?.source===unit.id, contact=anim?.destinations.find(t=>t.id===unit.id);
+      const hit=contact?.hurt && stage==='hit', recovery=contact?.hurt && stage==='return';
+      const missed=!!contact?.miss;
       const recoil=reduced() || missed ? 0 : hit?Math.sin(Math.min(1,p*2.2)*Math.PI*.5):recovery?(1-ease(p)):0;
-      const dodge=reduced() || !missed?0:hit?Math.sin(p*Math.PI):0;
+      const dodge=reduced() || !missed?0:stage==='hit'?Math.sin(p*Math.PI):0;
       const load=source && !reduced()?(stage==='prepare'?ease(p):stage==='travel'?1-ease(Math.min(1,p*2)):0):0;
       const strike=source && !reduced()?(stage==='travel'?ease(p):stage==='hit'?1:stage==='return'?1-ease(p):0):0;
-      const target=event?.targets[0];
-      // Self-casts, guard, misses and supportive commands use their actual stage anchors.
-      // A physical source moves in both projected axes, so painter order follows contact.
-      if(source && !reduced() && target && !event.magic) {
+      const style=anim?.style, target=anim?.destinations[0];
+      if(source && !reduced() && target && style.melee) {
         const dest=position(target.id);
         const distance=dest.x-x;
-        x+=(distance-Math.sign(distance)*Math.min(Math.abs(distance),unit.isBoss?50:31))*strike-dir*4*load;
-        y+=(dest.y-y)*strike*.94;
+        const thrust=style.technique==='thrust', heavy=style.technique==='heavy', flurry=style.technique==='flurry';
+        const approach=thrust && stage==='travel'?p**1.8:style.technique==='ambush' && stage==='travel'?ease(Math.min(1,p*1.65)):strike;
+        const gap=unit.isBoss?47:heavy?27:thrust?37:30;
+        x+=(distance-Math.sign(distance)*Math.min(Math.abs(distance),gap))*approach-dir*(heavy||thrust?9:4)*load;
+        if(flurry && stage==='hit')x+=Math.sin(p*Math.PI*style.count)*dir*3;
+        y+=(dest.y-y)*approach*.96;
       }
       x-=dir*(recoil*6+dodge*9);
+      const plane=clamp(.65+(y-130)*.008,.55,1.5);
+      x=(x-W*.5)*cam.scale+W*.5+cam.x*plane;
+      y=clamp((y-165)*cam.scale+165+cam.y*plane,92,H-11);
       const monsterId=unit.monsterId || (unit.conjured?'z6-3-n1':null);
       const solo=s.enemies.filter(e=>!e.withdrawn).length===1;
       // Use the opaque body height, not the transparent margins around the character atlas.
       const robe=hero && (s.hero.jobId==='adventurer' || global.CaladorCombat.jobs[s.hero.jobId]?.magic);
-      const actorScale=depth(y)*(robe?1.52:hero?1.22:head?1.28:1);
-      const base=hero?(robe?30:43):head?27:ally?31:unit.isBoss?(solo?90:72):unit.isGuardian||unit.rank==='elite'?55:46;
+      const illustrated=hero && !!global.CaladorActors?.ready?.(s.hero.jobId);
+      const actorScale=depth(y)*cam.scale*(illustrated?1.12:robe?1.52:hero?1.22:head?1.28:1);
+      const base=hero?(illustrated?52:robe?37:43):head?27:ally?31:unit.isBoss?(solo?90:72):unit.isGuardian||unit.rank==='elite'?55:46;
       const size=Math.round(base*actorScale);
       const floats=rig==='float'||rig==='wing',bound=rig==='beast'||rig==='spider'||rig==='slime'||rig==='dragon';
       let lift=floats?size*(.07+(wave+1)*.028):0;
-      if(bound && source && !event.magic && stage==='travel' && !reduced()) lift+=Math.sin(p*Math.PI)*size*(rig==='dragon'?.18:rig==='heavy'?.05:.12);
+      if(source && style.melee && stage==='travel' && !reduced()) {
+        const leap=style.technique==='pounce'?.23:bound?.14:style.technique==='heavy'?.075:0;
+        lift+=Math.sin(p*Math.PI)*size*leap;
+      }
       if(rig==='slime' && !reduced())lift+=Math.max(0,wave-.5)*size*.08;
       if(head)lift=3+wave;
-      return {id:unit.id,unit,hero,head,ally,player,source,rig,monsterId,size,wave,load,strike,recoil,
+      return {id:unit.id,unit,hero,head,ally,player,source,rig,monsterId,size,wave,load,strike,recoil,dir,
         flash:!!hit && !missed,spawnFade:!unit.hp && !ally && !head?stage==='return'?1-p:1:1,
         x:Math.round(x),y:Math.round(y),lift:Math.round(lift),scale:actorScale};
     }
     function drawShadow(m) {
       const airborne=clamp(m.lift/Math.max(1,m.size*.35),0,1);
       const w=Math.max(3,Math.round(m.size*(m.rig==='beast'||m.rig==='spider'?.31:.22)*(1-airborne*.28)));
-      c.fillStyle='rgba(17,24,33,'+(.36-airborne*.14)+')';
-      c.beginPath();c.ellipse(m.x,m.y+1,w,Math.max(2,Math.round(w*.21)),0,0,TWO_PI);c.fill();
-      if(!airborne) {c.fillStyle='#222c3b40';c.fillRect(m.x-Math.round(w*.48),m.y,Math.max(2,Math.round(w*.96)),2);}
+      // Three concentric penumbra bands, oriented along the painted ground.
+      for(let j=3;j>0;j--) {
+        const width=w*(.43+j*.29);
+        c.fillStyle='rgba(18,25,35,'+((.07+(3-j)*.048)*(1-airborne*.57))+')';
+        c.beginPath();c.ellipse(m.x+Math.round(w*.11),m.y+1,width,Math.max(1,width*.24),-.09,0,TWO_PI);c.fill();
+      }
+      if(airborne<.3){c.fillStyle='#25313d48';c.fillRect(m.x-Math.round(w*.41),m.y,Math.max(2,Math.round(w*.81)),2);}
     }
     function frameFor(stage,p) {
       if(stage==='prepare')return p*.24;
@@ -304,12 +339,14 @@
     }
     function drawUnit(m,s,event,stage,p) {
       c.save();
-      c.globalAlpha=m.spawnFade;
+      c.globalAlpha*=m.spawnFade;
       const {unit}=m;
       const job=m.player?s.hero.jobId:targetSprite(unit);
+      const style=anim?.style;
       const pose= m.player && anim?.revive && (stage==='return'||stage==='hit')?'revive':
-        m.flash || m.recoil?'hurt':m.source?(event.ultimate?'ultimate':event.magic?'skill':'attack'):'idle';
-      const opts={scale:1,shadow:false,facing:m.player || m.ally?'right':'left',pose,magic:!!event?.magic,actionName:m.source?event?.action:undefined,
+        m.flash || m.recoil?'hurt':m.source?(event.ultimate?'ultimate':style.melee?'attack':'skill'):'idle';
+      const opts={scale:1,shadow:false,facing:m.player || m.ally?'right':'left',pose,magic:!!style && !style.melee && style.technique!=='guard',
+        technique:m.source?style.technique:undefined,school:m.source?style.school:undefined,actionName:m.source?event?.action:undefined,
         phase:m.player?s.hero.phase:1,stage:pose==='idle'?'idle':stage,stageProgress:pose==='idle'?0:p,timeMs:clock,reducedMotion:reduced(),
         frame:pose==='idle'?frameFor('idle',0):pose==='revive'?(stage==='hit'?p*.36:.36+p*.64):pose==='hurt'?(stage==='hit'?p*.5:.5+p*.5):frameFor(stage,p),
         spiritGrade:0,form:m.player?(valueMark(s.hero,'dragonForm')?'drake':valueMark(s.hero,'transform')?'blessed':''):'',
@@ -332,7 +369,7 @@
         else dummy(c,0,0);
       }
       c.restore();
-      if(unit.shield) {
+      if(unit.shield && !m.ghost) {
         const size=m.size,cy=m.y-m.lift-size*.46;
         for(let i=0;i<35;i++) {
           const a=i*TWO_PI/35+clock*.00015;
@@ -341,65 +378,115 @@
         }
       }
     }
-    function anchor(m) {return {x:m.x,y:Math.round(m.y-m.lift-m.size*.55)};}
-    function effects(event,models,stage,p) {
-      if(!event || !['travel','hit','return'].includes(stage))return;
-      const source=models.get(event.source);if(!source)return;
-      const start=anchor(source),color=elements[event.category] || (event.ultimate?'#ffcf78':'#f8dfad');
-      const grouped=new Map();
+    function contactPoint(m,emitting=false) {
+      const grip=emitting && m.hero?m.dir*m.size*.13:0;
+      return {x:m.x+grip,y:Math.round(m.y-m.lift-m.size*(emitting?.52:.50)),ground:m.y,dir:m.dir,
+        scale:depth(m.y),seed:seedPhase(m.id)*TWO_PI};
+    }
+    function healthSnapshot(s) {
+      const all=[s.hero,...s.enemies];if(s.hero.head)all.push(s.hero.head);
+      return new Map(all.map(u=>[u.id,{hp:u.hp,shield:u.shield||0,
+        marks:(u.marks||[]).map(m=>m.id+'/'+m.turns).join('|')}]));
+    }
+    function resolveContacts(event) {
+      const resolved=new Map();
       for(const t of event.targets) {
-        const item=grouped.get(t.id)||{damage:0,crit:false,text:''};item.damage+=t.damage||0;item.crit||=!!t.crit;item.text=t.text||item.text;grouped.set(t.id,item);
+        const v=resolved.get(t.id)||{id:t.id,damage:0,crit:false,miss:false,connected:false};
+        v.damage+=t.damage||0;v.crit||=!!t.crit;
+        if(t.text)v.text=t.text;
+        else if(t.damage!=null)v.connected=true;
+        v.miss=!v.connected && !!v.text;v.hurt=v.connected;resolved.set(t.id,v);
       }
-      if(!grouped.size) grouped.set(source.id,{text:'',damage:0,self:true});
-      for(const [id,hit] of grouped) {
-        const recipient=models.get(id);if(!recipient)continue;
-        const at=anchor(recipient), dx=at.x-start.x,dy=at.y-start.y;
-        if(stage==='travel' && event.magic && !reduced()) {
-          c.fillStyle=color;
-          if(id===source.id) {
-            for(let k=0;k<9;k++){const a=k*TWO_PI/9+p*.5;c.fillRect(Math.round(at.x+Math.cos(a)*p*13),Math.round(at.y+Math.sin(a)*p*6),2,2);}
-          } else {
-            for(let k=3;k>=0;k--) {
-              const t=Math.max(0,ease(p)-k*.057),x=Math.round(start.x+dx*t),y=Math.round(start.y+dy*t-Math.sin(t*Math.PI)*12);
-              c.globalAlpha=1-k*.19;c.fillRect(x-2,y-1,5-k,3);
-              if(!k)c.fillRect(x,y-3,1,7);
-            }
-            c.globalAlpha=1;
-          }
-        }
-        if(stage==='hit' && !reduced() && !hit.text) {
-          c.fillStyle=color;
-          for(let i=0;i<9;i++){const a=i*TWO_PI/9,rad=5+p*(event.ultimate?20:11);c.fillRect(Math.round(at.x+Math.cos(a)*rad),Math.round(at.y+Math.sin(a)*rad),i%3?2:3,2);}
-        }
-        if((stage==='hit' || stage==='return') && !hit.self) {
-          const text=hit.damage?String(hit.damage)+(hit.crit?'!':''):(hit.text || '0');
-          const tx=at.x,ty=Math.round(recipient.y-recipient.lift-recipient.size-4-(reduced()?0:stage==='return'?p*9+2:p*2));
-          c.textAlign='center';c.font='bold 10px system-ui';c.lineWidth=2;c.strokeStyle='#312a31';c.fillStyle=hit.crit?'#ffcd6d':'#fff4da';
-          c.strokeText(text,tx,ty);c.fillText(text,tx,ty);
-        }
+      const s=battle.state,all=[s.hero,...s.enemies];if(s.hero.head)all.push(s.hero.head);
+      for(const u of all) {
+        const prev=beforeAction?.health.get(u.id);if(!prev)continue;
+        const delta=u.hp-prev.hp,shield=(u.shield||0)-prev.shield;
+        const changed=(u.marks||[]).map(m=>m.id+'/'+m.turns).join('|')!==prev.marks;
+        const marked=u.id!==event.source && changed;
+        if(!delta && !shield && !marked)continue;
+        const v=resolved.get(u.id)||{id:u.id,damage:0,hurt:false};
+        // Linked, reflected and summoned contacts may be represented solely by the
+        // recipient's resolved HP. Direct-hit receipts remain authoritative with drains.
+        if(delta<0 && !v.connected){v.damage=-delta;v.hurt=true;v.miss=false;}
+        if(delta>0 && !v.connected)v.gain=delta;
+        if(shield>0)v.ward=shield;
+        if(!resolved.has(u.id) && !v.damage && !v.gain && !v.ward && u.id===event.source)continue;
+        resolved.set(u.id,v);
       }
+      if(!resolved.size)resolved.set(event.source,{id:event.source,hurt:false});
+      // Keep the first contact in engine order as the point of approach. Additional
+      // genuine targets (such as chain lightning) retain their own lane and feedback.
+      return [...resolved.values()];
+    }
+    function reportDamage(hit,m,stage,p) {
+      if(stage!=='hit'&&stage!=='return')return;
+      const text=hit.connected||hit.damage?String(hit.damage)+(hit.crit?'!':''):
+        hit.miss?hit.text:hit.gain?'+'+hit.gain:hit.ward?'보호막 +'+hit.ward:'';
+      if(!text)return;
+      const x=clamp(m.x,22,W-22),y=clamp(Math.round(m.y-m.lift-m.size-4-(reduced()?0:stage==='return'?p*9+2:p*2)),14,H-12);
+      c.textAlign='center';c.font='bold 10px system-ui';c.lineWidth=2;c.strokeStyle='#292530';
+      c.fillStyle=hit.gain?'#c0efab':hit.ward?'#b4e5f6':hit.crit?'#ffcd6d':'#fff4da';
+      c.strokeText(text,x,y);c.fillText(text,x,y);
     }
     function scene() {
       const s=battle?.state;if(!s || disposed || document.hidden)return;
-      const event=anim?.event,stage=anim?.stage || 'idle',p=anim?.p || 0;
-      const involved=new Set(event?.targets.map(t=>t.id));if(event)involved.add(event.source);
-      const units=[s.hero,...s.enemies.filter(e=>!e.withdrawn && (e.hp || involved.has(e.id)))];
+      const event=anim?.event,stage=anim?.stage||'idle',p=anim?.p||0;
+      const hits=anim?.destinations||[],style=anim?.style,cam=camera(event,stage,p);
+      const involved=new Set(hits.map(t=>t.id));if(event)involved.add(event.source);
+      const units=[s.hero,...s.enemies.filter(e=>!e.withdrawn && (e.hp||involved.has(e.id)))];
       if(s.hero.phase===3 && s.hero.head)units.push({...s.hero.head,id:'rearHead'});
       const pet=companion(s.hero);if(pet)units.push(pet);
-      const actors=units.map(unit=>model(unit,s,event,stage,p)).sort((a,b)=>a.y-b.y||a.x-b.x);
-      const byId=new Map(actors.map(m=>[m.id,m]));
-      c.save();c.clearRect(0,0,W,H);
-      if(stage==='hit' && event?.targets.some(t=>t.damage) && !reduced())c.translate(Math.round(Math.sin(p*TWO_PI*2)*(1-p)*1.6),0);
-      c.drawImage(landscape,0,0);
-      if(event?.ultimate && !reduced() && stage!=='return'){c.fillStyle='rgba(13,10,32,.32)';c.fillRect(0,0,W,H);}
+      const actors=units.map(unit=>model(unit,s,event,stage,p,cam)).sort((a,b)=>a.y-b.y||a.x-b.x);
+      const byId=new Map(actors.map(m=>[m.id,m])),source=byId.get(event?.source);
+      const point=source && contactPoint(source,true),motion=!!source && !reduced();
+      const ordered=actors.map(m=>({depth:m.y,draw:()=>drawUnit(m,s,event,stage,p)}));
+      c.save();c.clearRect(0,0,W,H);drawLand(cam);
+      if(event?.ultimate && !reduced()) {
+        const amount=stage==='prepare'?p*.2:stage==='return'?(1-p)*.2:.2;
+        c.fillStyle='rgba(17,15,39,'+amount+')';c.fillRect(0,0,W,H);
+      }
       for(const m of actors)drawShadow(m);
       const target=byId.get(selected);if(target?.unit.hp)marker(target.x,target.y+2,'#ffe1a2');
       if(byId.has('rearHead')){
         const head=byId.get('rearHead'),body=byId.get('hero');c.fillStyle='#bc9ace';
         for(let i=0;i<=12;i++)c.fillRect(Math.round(head.x+(body.x-head.x)*i/12),Math.round(head.y+(body.y-head.y)*i/12-7),1,1);
       }
-      for(const m of actors)drawUnit(m,s,event,stage,p);
-      effects(event,byId,stage,p);c.restore();
+      if(motion){
+        fx.commandFloor(c,style,point,stage,p,true);
+        if(style.melee && stage==='travel' && p>.32 && p<.97) {
+          const amount=style.technique==='ambush'?2:1;
+          for(let k=amount;k>0;k--){
+            const ghost={...source,ghost:true,x:source.x-source.dir*(8+9*k)};
+            ordered.push({depth:source.y-.4-k*.01,draw:()=>{
+              c.save();c.globalAlpha=.20/k;
+              drawUnit(ghost,s,event,stage,Math.max(0,p-.1*k));c.restore();
+            }});
+          }
+        }
+        ordered.push({depth:source.y+.30,draw:()=>fx.emitter(c,style,point,stage,p)});
+        const main=byId.get(hits[0]?.id);
+        if(main && style.melee) {
+          const contact=contactPoint(main);
+          ordered.push({depth:Math.max(source.y,main.y)+.30,draw:()=>fx.weapon(c,style,point,contact,stage,p)});
+        }
+        let previous=point;
+        for(const hit of hits) {
+          const m=byId.get(hit.id);if(!m)continue;
+          const at=contactPoint(m);
+          if(m!==source)fx.commandFloor(c,style,at,stage,p,false);
+          // Healing/leech generated as a side effect has its own number, without
+          // redirecting the offensive projectile back into the attacking sprite.
+          if(m===source && hits.length>1 && !style.self)continue;
+          const from=style.delivery==='chain'?previous:point;
+          previous=at;
+          const plane=stage==='travel'?from.ground+(at.ground-from.ground)*p:at.ground;
+          if(!hit.miss)ordered.push({depth:at.ground-.16,draw:()=>fx.field(c,style,at,stage,p)});
+          if(!hit.miss||stage==='travel')ordered.push({depth:plane+.58,draw:()=>fx.cast(c,style,from,at,stage,p,hit.crit)});
+        }
+      }
+      ordered.sort((a,b)=>a.depth-b.depth);for(const item of ordered)item.draw();
+      for(const hit of hits){const m=byId.get(hit.id);if(m)reportDamage(hit,m,stage,p);}
+      c.restore();
     }
     function valueMark(u,key) {return u.marks.some(item=>item.values[key]);}
 
@@ -440,16 +527,23 @@
       visualPhase=h.phase;wasPhylactery=!!h.phylactery;
       if(disposed || document.hidden)return Promise.resolve();
       return new Promise(done=>{
-        const steps=reduced()?[['hit',105]]:[
-          ['prepare',event.ultimate?185:115],['travel',event.magic?185:155],['hit',105],['return',revive?240:176]
-        ];
-        anim={event,revive,steps,done,stage:steps[0][0],p:0,elapsed:0,duration:steps.reduce((n,s)=>n+s[1],0)};
+        const unit=event.source==='hero'?h:battle.state.enemies.find(u=>u.id===event.source);
+        const cmd=beforeAction?.commands.find(a=>a.name===event.action);
+        const style=fx.profile(event,cmd||{},unit||{});
+        const destinations=resolveContacts(event);
+        const steps=reduced()?[['hit',105]]:['prepare','travel','hit','return'].map((key,i)=>
+          [key,revive && key==='return'?Math.max(style.times[i],240):style.times[i]]);
+        anim={event,style,destinations,revive,steps,done,stage:steps[0][0],p:0,elapsed:0,duration:steps.reduce((n,s)=>n+s[1],0)};
         fxText.textContent=event.action;lastTime=performance.now();scene();schedule();
       });
     }
     function refresh() {
       if(!battle || disposed) return;
       const s=battle.state,h=s.hero,active=s.phase==='INPUT_WAIT' && !battle.busy;
+      if(s.phase==='ACTION_RESOLVE') {
+        const enemy=s.enemies.find(e=>e.id===s.activeId);
+        beforeAction={health:healthSnapshot(s),commands:enemy?[battle.intent(enemy,false)]:battle.commands()};
+      }
       if(!s.enemies.some(e=>e.id===selected && e.hp)) selected=s.enemies.find(e=>e.hp)?.id || 'enemy-0';
       roundTag.textContent='라운드 '+Math.max(1,s.round);
       selectedTag.textContent=s.outcome?outcomeNames[s.outcome]:s.activeId==='hero'?'아군 행동':'상대 행동';
@@ -503,6 +597,7 @@
       scene();
     }
     battle=global.CaladorCombat.create({...options,animate,update:refresh});
+    global.CaladorActors?.load?.(battle.state.hero.jobId)?.then(()=>{if(!disposed)scene();});
     exit.onclick=()=>{if(battle.retreat()) refresh();};
     document.addEventListener('visibilitychange',onDisplayChange);
     motionQuery?.addEventListener('change',onDisplayChange);

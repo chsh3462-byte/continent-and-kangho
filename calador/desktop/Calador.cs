@@ -8,8 +8,8 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("칼라도르 · 대륙과 강호")]
 [assembly: AssemblyProduct("Calador")]
-[assembly: AssemblyVersion("0.4.1.0")]
-[assembly: AssemblyFileVersion("0.4.1.0")]
+[assembly: AssemblyVersion("0.4.2.0")]
+[assembly: AssemblyFileVersion("0.4.2.0")]
 
 internal sealed class GameWindow : Form
 {

@@ -43,6 +43,9 @@ dialog{background:#1b242b;color:var(--paper);border:1px solid #666757;border-rad
 .scene .nw,.scene .ne{top:3px}.scene .sw,.scene .se{bottom:4px}
 .scene .nw,.scene .sw{left:4px}.scene .ne,.scene .se{right:4px}
 .bt-stage .bt-round,.bt-stage .bt-outcome,.bt-stage .bt-fxtext{z-index:1}
+.quest-guide{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:14px;margin:0 0 12px}
+.quest-guide-art{width:clamp(66px,9vw,98px);aspect-ratio:1;background-position:0 center;background-size:800% 100%;background-repeat:no-repeat;image-rendering:pixelated}
+.quest-guide small{font-size:11px;color:var(--gold)}.quest-guide h3{margin:4px 0}
 .scene canvas:focus-visible,.atlas-preview:focus-visible{outline-offset:-9px}
 @media(max-width:620px){
   :is(.scene,.atlas-frame,.bt-stage)::after{border-width:3px 4px 5px}

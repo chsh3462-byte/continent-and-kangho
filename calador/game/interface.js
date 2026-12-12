@@ -84,7 +84,17 @@
     if(!localOnly){
       block('현재 직업 · '+C.nameOf(s.rank),s.history.map(C.nameOf).join(' → ')+(pr.hidden?' · 레벨 고정':''));
     }
-    const local=block(A.SITES[p.site].name+' 의뢰',C.quests[p.site]);
+    const resident=localOnly && CaladorField.residents?.[p.site];
+    let local;
+    if(resident){
+      local=node('section','panel-section');
+      const guide=node('div','quest-guide'),art=node('span','quest-guide-art'),copy=node('div');
+      art.setAttribute('aria-hidden','true');
+      art.style.backgroundImage='url("game/art/npcs/'+p.site+'.webp")';
+      copy.append(node('small','',A.SITES[p.site].name+' · '+resident.role),
+        node('h3','',resident.name),node('p','',C.quests[p.site]));
+      guide.append(art,copy);local.append(guide);body.append(local);
+    }else local=block(A.SITES[p.site].name+' 의뢰',C.quests[p.site]);
     const list=C.actions(run);
     for(const q of list)row(local,q.label,null,button('진행',()=>{
       if(C.perform(run,q.id)){commit();redraw();openPanel(section);}

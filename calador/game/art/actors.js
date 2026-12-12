@@ -2121,6 +2121,379 @@ for (const [id, name, dye, head, weapon] of schools) {
 }
 for (const [id, spec] of Object.entries(knightVisualSpecs)) aliases.set(spec.name, id);
 
+// Full-body game artwork is sampled into a small skinned mesh once. The renderer
+// moves the head, casting arm, offhand, cape and feet around their own pivots.
+const heroIds=new Set(['adventurer','mage',...schools.map(([id])=>id),...Object.keys(knightVisualSpecs)]);
+const heroImages=new Map(), heroFrames=new Map();
+const actorScript=typeof document!=='undefined'?document.currentScript?.src:'';
+const heroId=name=>aliases.get(name)||name;
+const partName=pose=>pose==='attack'?'attack':['skill','ultimate'].includes(pose)?'skill':'idle';
+const clamp01=n=>Math.max(0,Math.min(1,n));
+const ramp=(a,b,v)=>smooth((v-a)/(b-a));
+const mix=(a,b,f)=>a+(b-a)*f;
+function imageUrl(id,part){
+  const file=(part==='idle'?'':part+'/')+id+'.webp';
+  return actorScript?new URL('heroes/'+file,actorScript).href:'game/art/heroes/'+file;
+}
+function doLoad(id,part) {
+  const key=id+'/'+part;
+  let state=heroImages.get(key);
+  if(state)return state.promise;
+  state={image:null,puppet:null,promise:null};
+  heroImages.set(key,state);
+  state.promise=new Promise(resolve=>{
+    const image=new Image();
+    image.onload=async()=>{
+      if(part!=='idle')await doLoad(id,'idle');
+      try{state.puppet=makePuppet(image,id,part);}
+      catch{state.puppet=plainPuppet(image,id,part);}
+      state.image=image;resolve(image);
+    };
+    image.onerror=()=>resolve(null);
+    image.src=imageUrl(id,part);
+  });
+  return state.promise;
+}
+function loadHero(name,pose='idle'){
+  const id=heroId(name);
+  if(!heroIds.has(id)||typeof Image==='undefined')return Promise.resolve(null);
+  const idle=doLoad(id,'idle'), attack=doLoad(id,'attack'), skill=doLoad(id,'skill');
+  return ({idle,attack,skill})[partName(pose)];
+}
+function heroReady(name,pose='idle'){return !!heroImages.get(heroId(name)+'/'+partName(pose))?.image;}
+function heroHeight(id){
+  if(id==='adventurer')return 49;
+  const tier=tiers[id];
+  if(tier===4 || tier==='hidden'||['archlich','demonContractor','lich','sage','runeMaster'].includes(id))return 56;
+  if(tier===3||['archmage','necromancer','elementalMaster','warlock','runeMage'].includes(id))return 53;
+  return 50;
+}
+function plainPuppet(image,id,part){
+  const neutral=heroImages.get(id+'/idle')?.image || image;
+  const scale=heroHeight(id)/neutral.naturalHeight;
+  const h=Math.max(1,Math.round(image.naturalHeight*scale)),w=Math.max(1,Math.round(image.naturalWidth*scale));
+  return {image,w,h,foot:Math.round(w/2),anchorY:Math.round((image.naturalHeight-2)*scale),id,part};
+}
+// Restrict the eyelid to actual dark eye pixels surrounded by skin, and keep
+// visors, hair ornaments and skulls intact.
+const openFaces=new Set(['adventurer','mage','elementalist','archmage','elementalMaster','sage','spirit','arcanist','runeMage','runeMaster','darkMage','necromancer','warlock','demonContractor','knight','paladin','warlord']);
+function blinkTexture(source,w,h,cx,id){
+  if(!openFaces.has(id))return null;
+  const data=new Uint8ClampedArray(source.buffer,source.byteOffset,source.byteLength);
+  const skinAt=i=>i>=0&&i+3<data.length&&data[i+3]>205&&data[i]>110&&data[i+1]>74&&data[i]>data[i+1]+7&&data[i+1]>data[i+2]+5;
+  const eyes=[];
+  for(let y=Math.round(h*.18);y<h*.44;y++)for(let x=Math.max(2,Math.round(cx-h*.13));x<Math.min(w-2,cx+h*.17);x++){
+    const idx=(y*w+x)*4;
+    if(data[idx+3]<210||data[idx]+data[idx+1]+data[idx+2]>365)continue;
+    const cheek=idx+w*8;
+    if(!skinAt(cheek)||!(skinAt(idx+4)||skinAt(idx-4)))continue;
+    const score=data[cheek+1]-data[idx+1];
+    if(score>48)eyes.push({x,y,i:idx/4,v:source[cheek/4],score});
+  }
+  eyes.sort((a,b)=>b.score-a.score);
+  const best=eyes[0];if(!best)return null;
+  const blink=new Uint32Array(source);
+  const second=eyes.find(e=>Math.abs(e.x-best.x)>=3&&Math.abs(e.x-best.x)<h*.13&&Math.abs(e.y-best.y)<=2);
+  for(const e of [best,second].filter(Boolean)){
+    blink[e.i]=e.v;
+    const above=e.i-w;
+    if(skinAt((e.i+1)*4)&&above>0&&(data[above*4+3]>210)&&data[above*4+1]<85)blink[above]=e.v;
+  }
+  return blink;
+}
+function makePuppet(image,id,part,density=1) {
+  const puppet=plainPuppet(image,id,part);
+  for(const key of ['w','h','foot','anchorY'])puppet[key]*=density;
+  puppet.density=density;
+  const {w,h}=puppet;
+  const temp=art(w,h,c=>{c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';c.drawImage(image,0,0,w,h);});
+  const rgba=temp.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h);
+  const src=new Uint32Array(rgba.data.buffer);
+  const alpha=(x,y)=>rgba.data[(y*w+x)*4+3];
+  // A low empty margin is common around exported transparent sprites.
+  let floor=h-1;
+  while(floor>h*.78){
+    let occupied=0;for(let x=0;x<w;x++)if(alpha(x,floor)>88)occupied++;
+    if(occupied>1)break;floor--;
+  }
+  const footDensity=new Float64Array(w),bodyDensity=new Float64Array(w);
+  for(let y=Math.round(h*.18);y<=floor;y++)for(let x=0;x<w;x++){
+    if(alpha(x,y)<126)continue;
+    if(y>=floor-h*.10)footDensity[x]+=1;
+    if(y<h*.82)bodyDensity[x]+=1;
+  }
+  function midpoint(counts,fallback){
+    const total=counts.reduce((sum,n)=>sum+n,0);if(total<1)return fallback;
+    let acc=0;for(let i=0;i<counts.length;i++){acc+=counts[i];if(acc>=total*.5)return i;}
+    return fallback;
+  }
+  const foot=midpoint(footDensity,w/2),mass=midpoint(bodyDensity,foot);
+  const core=Math.round(mix(foot,mass,.75));
+  Object.assign(puppet,{src,blink:blinkTexture(src,w,h,core,id),floor:floor+1,core,vertices:[],triangles:[]});
+  // A regular mesh in source pixels keeps even thin polearms and little hands
+  // continuous with their sleeves. Output triangles share exactly the same edge.
+  const pitch=4*density,xCount=Math.ceil(w/pitch),yCount=Math.ceil(h/pitch);
+  for(let iy=0;iy<=yCount;iy++)for(let ix=0;ix<=xCount;ix++){
+    const x=Math.min(w,ix*pitch),y=Math.min(h,iy*pitch);
+    puppet.vertices.push(jointWeights(x,y,puppet));
+    if(ix<xCount&&iy<yCount){
+      const i=iy*(xCount+1)+ix,j=i+xCount+1;
+      puppet.triangles.push([i,i+1,j+1],[i,j+1,j]);
+    }
+  }
+  return puppet;
+}
+function jointWeights(x,y,b){
+  const h=b.h,ny=y/h,dx=(x-b.core)/h;
+  const upper=1-ramp(.69,.98,ny), crown=1-ramp(.36,.51,ny);
+  const face=1-ramp(.11,.235,Math.abs(dx));
+  const head=crown*face;
+  const grip=ramp(.045,.23,dx)*(1-ramp(.68,.95,ny))*(1-.9*head);
+  const off=ramp(.04,.20,-dx)*(1-ramp(.65,.86,ny))*(1-.9*head);
+  const cloth=ramp(.12,.34,-dx)*ramp(.23,.50,ny)*(1-ramp(.82,1,ny));
+  const leg=ramp(.56,.86,ny), left=1-ramp(-.055,.055,dx);
+  return {x,y,upper,head,grip,off,cloth,leg,left};
+}
+function actionStyle(id,pose,o){
+  if(pose!=='attack' && pose!=='skill' && pose!=='ultimate')return pose;
+  const supplied=String(o.technique||'').toLowerCase(),label=String(o.actionName||'');
+  const school=String(o.school||'').toLowerCase();
+  if(/guard|block|brace|방패|수호|방벽|강철 피부/.test(supplied+' '+label))return 'guard';
+  if(/heal|bless|buff|support|회복|축복|기도/.test(supplied+school+label))return 'bless';
+  if(/summon|spirit|소환|정령왕|사령 군단/.test(supplied+label))return 'summon';
+  if(o.magic || (pose!=='attack' && (id==='mage'||schools.some(s=>s[0]===id)))){
+    if(/curse|dark|저주|영혼|어둠|심연|피의/.test(school+label))return 'hex';
+    if(/beam|rune|룬|광선|번개/.test(supplied+school+label))return 'beam';
+    return pose==='ultimate'?'summon':'cast';
+  }
+  if(/thrust|lance|dash|찌르|돌격|용창/.test(supplied+label)||id==='dragon'||id==='dragonLord')return 'thrust';
+  if(/flurry|combo|연격|분신|난무/.test(supplied+label)||id==='shadow'||id==='phantom')return 'flurry';
+  if(/heavy|slam|smash|분쇄|파쇄|강타|천상|일격/.test(supplied+label)||['warlord','juggernaut','bastion','death'].includes(id))return 'heavy';
+  return 'slash';
+}
+function puppetPose(style,t,ambient,keyPose,reduced){
+  const wave=Math.sin(ambient*tau), delayed=Math.sin(ambient*tau-1.12);
+  const k={bodyX:0,bodyY:0,headX:0,headY:0,armX:0,armY:0,angle:0,offX:0,offY:0,capeX:0,capeY:0,step:0,lift:0,
+    tilt:0,headTilt:0,stance:0};
+  if(style==='idle'){
+    if(reduced)return k;
+    k.bodyY=-.8*wave;k.headY=-.55*delayed;k.headTilt=.014*delayed;
+    k.armY=-.55*wave;k.offY=.48*delayed;k.angle=.03*delayed;
+    k.capeX=.9*delayed;k.capeY=.54*wave;
+    return k;
+  }
+  if(style==='walk'||style==='run'){
+    if(reduced)return k;
+    const stride=Math.sin(t*tau),up=Math.cos(t*tau);
+    k.step=3.8*stride;k.lift=2.25*up;k.bodyX=.7*stride;
+    k.bodyY=-1.3*Math.abs(stride);k.headX=-.7*stride;k.headY=.74*Math.sin(t*tau*2);
+    k.angle=-.16*stride;k.armX=-2.6*stride;k.armY=-.8*up;
+    k.offX=1.7*stride;k.capeX=1.9*Math.sin(t*tau-.85);k.tilt=.036*stride;
+    return k;
+  }
+  const wind=curve(t,[[0,0],[.23,1],[.35,.83],[.52,0],[1,0]]);
+  const strike=curve(t,[[0,0],[.29,0],[.55,1],[.69,.86],[.84,.32],[1,0]]);
+  const follow=curve(t,[[0,0],[.44,0],[.72,1],[.89,.46],[1,0]]);
+  let power=keyPose?.38:1;
+  const heavy=style==='heavy', thrust=style==='thrust';
+  if(style==='hurt'){
+    const recoil=curve(t,[[0,0],[.18,1],[.44,.69],[.78,.12],[1,0]]);
+    k.bodyX=-3.1*recoil;k.bodyY=1.7*recoil;k.tilt=-.075*recoil;
+    k.headX=-1.7*recoil;k.headTilt=-.06*recoil;k.armY=-1.4*recoil;k.angle=-.22*recoil;
+    k.offY=-2.1*recoil;k.capeX=1.8*recoil;
+  }else if(style==='revive'){
+    const rise=1-ramp(.03,.79,t);
+    k.bodyY=5.2*rise-1.2*Math.sin(t*Math.PI);k.headY=2.8*rise;k.headTilt=-.07*rise;
+    k.armY=4.4*rise-2.5*strike;k.offY=4.2*rise-3*strike;
+    k.capeX=2.8*follow;k.capeY=-1.2*strike;k.tilt=-.07*rise;k.stance=1.6*rise;
+  }else if(style==='guard'){
+    k.bodyX=-1.8*wind-.7*strike;k.bodyY=2.9*(wind+strike);k.headY=wind;
+    k.offY=-4*wind-4*strike;k.offX=3.5*strike;k.armX=-2.1*wind;
+    k.angle=-.16*wind;k.capeX=-1.4*follow;k.stance=.9*strike;
+  }else if(['cast','summon','bless','hex','beam'].includes(style)){
+    const raise=curve(t,[[0,0],[.25,.70],[.49,1],[.71,.75],[1,0]]);
+    const ritual=style==='bless'||style==='summon';
+    k.bodyX=-1.35*wind+1.9*strike;k.bodyY=-1.7*raise+.5*follow;
+    k.headY=-.9*raise+.7*follow;k.headTilt=.035*wind;
+    k.armX=power*(-2*wind+(style==='beam'?7:3)*strike);
+    k.armY=power*((ritual?-8:-5.6)*raise+(style==='hex'?2:0)*follow);
+    k.angle=power*(-.27*wind+(style==='beam'?.49:.21)*strike);
+    k.offY=(ritual?-5.5:-2.5)*raise;k.offX=-2*wind-1.1*strike;
+    k.capeX=-3*follow;k.capeY=-1.4*raise;k.tilt=.06*strike;
+  }else{
+    const burst=style==='flurry'?Math.sin(t*tau*2)*strike:0;
+    k.bodyX=(heavy?-2.7:-2)*wind+(thrust?4.1:2.8)*strike;
+    k.bodyY=(heavy?2.4:1.6)*wind+1.4*strike;
+    k.headX=-1.05*wind+1.2*strike;k.headY=-.65*wind+.6*follow;
+    k.armX=power*(-2.7*wind+(thrust?8:4.8)*strike+1.8*burst);
+    k.armY=power*((heavy?-6.5:-3.3)*wind+(heavy?3.9:1.4)*strike);
+    k.angle=power*((heavy?-.49:-.37)*wind+(thrust?.20:.59)*strike+.22*burst);
+    k.offX=1.5*wind-1.6*strike;k.offY=-2.1*wind+.9*follow;
+    k.capeX=2.1*wind-3.3*follow;k.stance=(thrust?2.4:1.2)*strike;
+    k.tilt=-.055*wind+.075*strike;
+  }
+  return k;
+}
+function vertexPoint(v,b,k,yaw){
+  const {x,y,upper,head,grip,off,cloth,leg,left}=v;
+  const h=b.h,dx=x-b.core,dy=y-h*.60;
+  const lean=-k.tilt*(y-h*.85), armDX=x-(b.core+h*.15),armDY=y-h*.48;
+  const cos=Math.cos(k.angle)-1,sin=Math.sin(k.angle);
+  const legSign=left*2-1;
+  let px=x+upper*(k.bodyX+lean)+head*(k.headX-k.headTilt*(y-h*.36));
+  let py=y+upper*(k.bodyY+.20*k.tilt*dx)+head*(k.headY+k.headTilt*dx);
+  px+=grip*(k.armX+cos*armDX-sin*armDY)+off*k.offX+cloth*k.capeX;
+  py+=grip*(k.armY+sin*armDX+cos*armDY)+off*k.offY+cloth*k.capeY;
+  px+=leg*legSign*(k.step+k.stance);py-=leg*(left*Math.max(0,k.lift)+(1-left)*Math.max(0,-k.lift));
+  px+=yaw*(dx*.18+head*.7+grip*1.7-off*1.1);
+  return [px,py];
+}
+function fillTriangle(dest,dw,dh,src,sw,sh,a,b,c,u,v,w){
+  const det=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+  if(Math.abs(det)<.01)return;
+  const x0=Math.max(0,Math.floor(Math.min(a[0],b[0],c[0]))), x1=Math.min(dw,Math.ceil(Math.max(a[0],b[0],c[0])));
+  const y0=Math.max(0,Math.floor(Math.min(a[1],b[1],c[1]))), y1=Math.min(dh,Math.ceil(Math.max(a[1],b[1],c[1])));
+  const inv=1/det;
+  const dU=(c[1]-a[1])*inv, dV=(a[1]-b[1])*inv;
+  for(let y=y0;y<y1;y++){
+    const ry=y+.5-a[1],rx=x0+.5-a[0];
+    let bu=(rx*(c[1]-a[1])-ry*(c[0]-a[0]))*inv;
+    let bv=((b[0]-a[0])*ry-(b[1]-a[1])*rx)*inv;
+    let i=y*dw+x0;
+    for(let x=x0;x<x1;x++,i++,bu+=dU,bv+=dV){
+      if(bu<-.0001||bv<-.0001||bu+bv>1.0001)continue;
+      const sx=Math.floor(u.x+bu*(v.x-u.x)+bv*(w.x-u.x)),sy=Math.floor(u.y+bu*(v.y-u.y)+bv*(w.y-u.y));
+      if(sx>=0&&sx<sw&&sy>=0&&sy<sh){
+        const color=src[sy*sw+sx];
+        if(color>>>24)dest[i]=color;
+      }
+    }
+  }
+}
+function puppetFrame(b,style,frame,ambientFrame,blink,yaw,reduced){
+  const slot=[b.id,b.part,b.density||1,style,frame,style==='idle'?ambientFrame:0,+blink,yaw,+reduced].join('/');
+  if(heroFrames.has(slot))return heroFrames.get(slot);
+  const k=puppetPose(style,frame/poseSteps,ambientFrame/poseSteps,b.part!=='idle',reduced);
+  const density=b.density||1;
+  if(density>1){
+    for(const key of ['bodyX','bodyY','headX','headY','armX','armY','offX','offY','capeX','capeY','step','lift','stance'])k[key]*=density;
+  }
+  const pad=14*density,dw=b.w+pad*2,dh=b.h+pad*2;
+  const picture=art(dw,dh,c=>{
+    if(!b.src){
+      // Local file viewers can restrict canvas readback. Keep the artwork and
+      // articulated bands available using drawImage, which needs no readback.
+      for(let y=0;y<b.h;y+=2){
+        const v=jointWeights(b.w*.5,y,{...b,core:b.w*.5}),p=vertexPoint(v,{...b,core:b.w*.5},k,yaw);
+        const next=Math.min(2,b.h-y);
+        c.drawImage(b.image,0,y/b.h*b.image.height,b.image.width,next/b.h*b.image.height,
+          Math.round(pad+p[0]-b.w*.5),Math.round(pad+p[1]),b.w,next+1);
+      }
+      return;
+    }
+    const img=c.createImageData(dw,dh),dest=new Uint32Array(img.data.buffer);
+    const verts=b.vertices.map(v=>{const p=vertexPoint(v,b,k,yaw);return [p[0]+pad,p[1]+pad];});
+    const src=blink&&b.blink?b.blink:b.src;
+    for(const [i,j,l] of b.triangles)fillTriangle(dest,dw,dh,src,b.w,b.h,verts[i],verts[j],verts[l],b.vertices[i],b.vertices[j],b.vertices[l]);
+    c.putImageData(img,0,0);
+  });
+  const result={picture,x:-b.foot-pad,y:-b.anchorY-pad};
+  if(heroFrames.size>=220)heroFrames.delete(heroFrames.keys().next().value);
+  heroFrames.set(slot,result);
+  return result;
+}
+const ditherMasks=new Map();
+function wipeMask(n){
+  if(!ditherMasks.has(n)){
+    const ranks=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
+    ditherMasks.set(n,art(4,4,c=>ranks.forEach((rank,i)=>{if(rank<n)box(c,'#fff',i%4,Math.floor(i/4),1,1);})));
+  }
+  return ditherMasks.get(n);
+}
+function drawFrames(c,a,b,amount) {
+  const n=Math.max(0,Math.min(16,Math.round(amount*16)));
+  if(!b||n===0){c.drawImage(a.picture,a.x,a.y);return;}
+  if(n===16){c.drawImage(b.picture,b.x,b.y);return;}
+  // A two-frame ordered dissolve preserves hard pixel edges and produces a
+  // clean in-between even when one action extends far beyond its idle pose.
+  const x=Math.min(a.x,b.x),y=Math.min(a.y,b.y);
+  const w=Math.max(a.x+a.picture.width,b.x+b.picture.width)-x;
+  const h=Math.max(a.y+a.picture.height,b.y+b.picture.height)-y;
+  for(const [frame,op] of [[a,'destination-out'],[b,'destination-in']]){
+    const layer=art(w,h,g=>{
+      g.drawImage(frame.picture,frame.x-x,frame.y-y);
+      g.globalCompositeOperation=op;g.fillStyle=g.createPattern(wipeMask(n),'repeat');g.fillRect(0,0,w,h);
+    });
+    c.drawImage(layer,x,y);
+  }
+}
+function dragonDetails(c,form,h,frame,front){
+  const beat=Math.sin(frame/poseSteps*tau),y=-Math.round(h*.55);
+  if(form==='blessed'){
+    if(front)return;
+    for(let i=0;i<20;i++){const a=i*Math.PI/19;box(c,i%3?'#b2a05c':'#fff5b4',Math.cos(a)*17,-h+5-Math.sin(a)*6,1,1);}
+  }else if(form==='drake'){
+    if(!front)for(const sign of [-1,1]){
+      const dx=Math.round((sign<0?2:1)*beat);
+      poly(c,'#573541',[[0,y+4],[sign*7,y-5],[sign*(16+dx),y-11],[sign*(23+dx),y-16],[sign*21,y-7],[sign*22,y+5],[sign*15,y+1],[sign*10,y+7]]);
+      poly(c,'#9b5354',[[sign*5,y],[sign*(17+dx),y-10],[sign*20,y-12],[sign*17,y-3],[sign*19,y+2],[sign*14,y-1],[sign*9,y+4]]);
+      line(c,'#d49b69',sign*5,y,sign*(19+dx),y-12);line(c,'#793f44',sign*15,y-7,sign*14,y-1);
+    }
+    else for(const sign of [-1,1])for(let i=0;i<3;i++)diamond(c,i%2?'#9c694e':'#dbaf74',sign*(6+i*2),y+i,1);
+  }
+}
+function resolutionPuppet(state,density){
+  if(!state?.puppet)return null;
+  if(density===1||!state.puppet.src)return state.puppet;
+  if(!state.high){
+    try{state.high=makePuppet(state.image,state.puppet.id,state.puppet.part,2);}
+    catch{return state.puppet;}
+  }
+  return state.high;
+}
+function drawIllustrated(c,id,dir,pose,frame,ambientFrame,clock,o) {
+  if(!heroIds.has(id))return false;
+  if(!heroImages.has(id+'/idle'))loadHero(id);
+  const transform=c.getTransform?.();
+  const pixelScale=transform?Math.hypot(transform.a,transform.b):o.scale||1;
+  const density=pixelScale>=1.45?2:1;
+  const base=resolutionPuppet(heroImages.get(id+'/idle'),density);
+  if(!base)return false;
+  const d=base.density||1,height=base.h/d;
+  const vis=o.visible||o.layers;
+  if(vis && Object.values(vis).includes(false))return false;
+  const style=actionStyle(id,pose,o),reduced=!!o.reducedMotion;
+  const yaw=[-.62,-.16,.72,.23,-.9,.22,.72,0][dir] || 0;
+  const mirror=dir>0&&dir<4;
+  const blink=!reduced && pose==='idle' && Number.isFinite(clock) && clock%3870>3710;
+  const part=partName(pose),t=frame/poseSteps;
+  const reaction=pose==='attack'||pose==='skill'||pose==='ultimate';
+  const hot=reaction?resolutionPuppet(heroImages.get(id+'/'+part),d):null;
+  const transfer=hot?ramp(.32,.47,t)*(1-ramp(.73,.87,t)):0;
+  const baseFrame=transfer<1?puppetFrame(base,style,frame,ambientFrame,blink,yaw,reduced):null;
+  const hitFrame=transfer>0?puppetFrame(hot,style,frame,ambientFrame,false,yaw,reduced):null;
+  c.save();if(mirror)c.scale(-1,1);
+  if(id==='lich'||id==='archlich'){
+    for(let i=0;i<15;i++){const a=i*tau/15;box(c,i%3?'#677fa2':'#d7dcb8',Math.cos(a)*14,Math.sin(a)*3,2,1);}
+    c.translate(0,-3-(reduced?0:Math.round(Math.sin(ambientFrame/poseSteps*tau))));
+  }
+  if(o.form)dragonDetails(c,o.form,height,ambientFrame,false);
+  if(id==='phantom')c.globalAlpha*=.94;
+  c.save();c.scale(1/d,1/d);
+  if(transfer===1)c.drawImage(hitFrame.picture,hitFrame.x,hitFrame.y);
+  else drawFrames(c,baseFrame,hitFrame,transfer);
+  c.restore();
+  if(o.form)dragonDetails(c,o.form,height,ambientFrame,true);
+  if(id==='dullahan' && (o.phase||1)>=2){
+    const y=-Math.round(height*.82),w=Math.round(Math.sin(ambientFrame/poseSteps*tau));
+    poly(c,'#796eb0',[[-3,y+5],[-3,y+1],[-1,y-1+w],[0,y+1],[2,y-3],[3,y+4]]);
+    line(c,'#ccd9ff',0,y+3,1,y+w);
+    if(o.phase>=3){box(c,'#d4e5ef',4,y-2+w,1,1);box(c,'#aaa4e4',6,y-4-w,1,1);}
+  }
+  c.restore();
+  if(id==='spirit' && o.spiritGrade!==0)spiritSprite(c,ambientFrame,o.spiritGrade||1,o.spiritId);
+  return true;
+}
 const armored = new KnightSprite();
 const figures = new Map();
 function rearHead(ctx,frame,dir) {
@@ -2169,11 +2542,13 @@ function drawActor(ctx,name,x,y,options={}) {
   }
   if(options.rearHead) {
     rearHead(ctx,ambientFrame,dir);
+  } else if(drawIllustrated(ctx,id,dir,pose,frame,ambientFrame,clock,options)){
+    // Painted artwork and every active class overlay are already composited.
   } else if(Object.hasOwn(knightVisualSpecs,id)) {
     const spec=knightVisualSpecs[id];
     const abilityMotion=options.actionName && spec.motionSet[options.actionName]?.pose;
     const motion=abilityMotion || pixelKnightSprites[id].motions[pose]?.pose || pose;
-    const img=armored.get(id,spec,dir,motion,frame,options.form || '',phase);
+    const img=armored.get(id,spec,dir,motion,frame,options.form || '',phase,options.visible||options.layers||{});
     if(id==='phantom')ctx.globalAlpha*=.86;
     ctx.drawImage(img,-PIXEL_KNIGHT_GEOMETRY.footX,-PIXEL_KNIGHT_GEOMETRY.footY);
     if(['hell','blood','death','dullahan'].includes(id) && pose!=='idle' && !reduced) {
@@ -2204,5 +2579,5 @@ function drawActor(ctx,name,x,y,options={}) {
   }
   ctx.restore();
 }
-window.CaladorActors = Object.freeze({draw:drawActor});
+window.CaladorActors = Object.freeze({draw:drawActor,load:loadHero,ready:heroReady});
 })();

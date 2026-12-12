@@ -32,12 +32,20 @@ test('eight regions, continent map and all 36 named zone backgrounds resolve',()
   webpFiles('regions',['continent',...regions.map(r=>r.id)]);
   webpFiles('zones',zones.map(z=>z.id));
 });
-test('34 career portraits cover the adventurer and every playable promotion',()=>{
+test('34 careers each have a portrait and three distinct, loadable full-body pose assets',()=>{
   const {RANKS,mageJobsData}=CaladorAdvancement;
   const jobs=['adventurer',...Object.keys(RANKS).filter(key=>key!=='cadet'),
     ...Object.keys(mageJobsData).filter(key=>key!=='apprentice')];
   assert.equal(new Set(jobs).size,34);
   webpFiles('portraits',jobs);
+  for(const folder of ['heroes','heroes/attack','heroes/skill'])webpFiles(folder,jobs);
+  for(const id of jobs){
+    const poses=['heroes','heroes/attack','heroes/skill'].map(folder=>digest(fs.readFileSync(path.join(art,folder,id+'.webp'))));
+    assert.equal(new Set(poses).size,3,id);
+  }
+});
+test('every quest site has its own resident sprite sheet',()=>{
+  webpFiles('npcs',[...Object.keys(CaladorAdvancement.SITES),'stations']);
 });
 test('all 40 field boss identities, including each member of linked encounters, have individual illustrations',()=>{
   const ids=zones.flatMap(z=>z.fieldBoss.members.map(enemy=>enemy.id));

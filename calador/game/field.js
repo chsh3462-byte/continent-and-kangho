@@ -25,6 +25,36 @@
   });
   const nativeHubArt=new Map();
   const source=document.currentScript?.src;
+  const assetUrl=path=>source?new URL('./art/'+path,source).href:'game/art/'+path;
+  const residents=Object.freeze({
+    academy:    {name:'에다',role:'마법 학원 교수',x:303,y:173,period:3400,light:.60},
+    barracks:   {name:'브렌',role:'검술 교관',x:314,y:172,period:2600,light:-.56},
+    altar:      {name:'사하',role:'원소 제관',x:280,y:170,period:3100,light:.42},
+    forest:     {name:'로완',role:'정령 목동',x:309,y:177,period:3800,light:.72},
+    tower:      {name:'나이마',role:'천문 관측사',x:299,y:172,period:4400,light:-.47},
+    archive:    {name:'로엔',role:'금서 사서',x:317,y:173,period:3700,light:.56},
+    graveyard:  {name:'마르타',role:'묘지기',x:295,y:175,period:3900,light:-.68},
+    abyss:      {name:'이단',role:'심연의 뱃사공',x:308,y:172,period:3100,light:.48},
+    shrine:     {name:'세라',role:'성물 약제사',x:300,y:172,period:3300,light:-.63},
+    throne:     {name:'오르셴',role:'왕좌의 시종장',x:302,y:169,period:4200,light:.46},
+    holy:       {name:'루시아',role:'성당의 종지기',x:315,y:174,period:2400,light:.72},
+    battlefield:{name:'하겐',role:'전장 보급관',x:300,y:176,period:2900,light:-.60},
+    hideout:    {name:'미라',role:'밤길의 정보상',x:303,y:175,period:3600,light:.50}
+  });
+  const residentFrames=new Map(), residentLoads=new Map();
+  function loadResident(id){
+    if(residentFrames.has(id))return Promise.resolve(residentFrames.get(id));
+    if(!residentLoads.has(id)){
+      const load=new Promise(resolve=>{
+        const img=new Image();
+        img.onload=()=>{residentFrames.set(id,img);resolve(img);};
+        img.onerror=()=>resolve(null);
+        img.src=assetUrl('npcs/'+id+'.webp');
+      }).finally(()=>residentLoads.delete(id));
+      residentLoads.set(id,load);
+    }
+    return residentLoads.get(id);
+  }
   const continentUrl=source ? new URL('./art/regions/continent.webp',source).href : 'game/art/regions/continent.webp';
   const roadPairs=[
     ['academy','barracks'],['academy','altar'],['academy','forest'],['academy','archive'],
@@ -542,6 +572,26 @@
     haze.addColorStop(.70,'rgba('+profile.tint+',0.105)');
     haze.addColorStop(1,'rgba('+profile.tint+',0)');
     far.fillStyle=haze;far.fillRect(0,0,back.width,back.height);
+    // Light is anchored to the illustrated world. Architectural windows cast
+    // longer stripes, while sun through the outdoor canopy pools on the ground.
+    const indoor=['academy','archive','tower','holy','shrine','throne'].includes(site.id);
+    const sun=residents[site.id].light;
+    const left=sun>0?1:-1;
+    far.save();far.translate(left===1?0:back.width,0);far.scale(left,1);
+    const shaft=far.createLinearGradient(0,0,0,H+bleed);
+    shaft.addColorStop(0,'rgba(255,229,175,0)');
+    shaft.addColorStop(.51,'rgba(255,229,175,'+(indoor?.05:.075)+')');
+    shaft.addColorStop(1,'rgba(255,222,164,.015)');
+    far.fillStyle=shaft;
+    for(const x of indoor?[78,102,127]:[35,68]){
+      far.beginPath();far.moveTo(x,0);far.lineTo(x+13,0);
+      far.lineTo(x+180,H+bleed);far.lineTo(x+139,H+bleed);far.fill();
+    }
+    const groundLight=far.createRadialGradient(211,180,1,211,180,114);
+    groundLight.addColorStop(0,'rgba(255,217,155,.12)');
+    groundLight.addColorStop(1,'rgba(255,217,155,0)');
+    far.save();far.translate(0,84);far.scale(1,.58);far.fillStyle=groundLight;
+    far.fillRect(50,50,310,270);far.restore();far.restore();
     const near=surface(W+2*bleed,H+2*bleed), front=near.getContext('2d');
     front.translate(bleed,bleed);edgeProp(front,profile,site);
     const result={image,back,near,profile};
@@ -562,15 +612,45 @@
       prevX=dx;prevY=dy;
     }
   }
-  function depthActor(c,buffer,job,x,y,horizon,camera,opts,figureScale=1){
+  function depthActor(c,buffer,shadowBuffer,job,x,y,horizon,camera,opts,figureScale=1){
     const d=groundDepth(y,horizon);
     const scale=(.63+.64*d)*figureScale;
     const side=buffer.width,base=88,center=side/2;
     const g=buffer.getContext('2d');g.clearRect(0,0,side,side);
-    drawActor(g,job,center,base,opts);
+    const resident=opts.resident, sheet=resident&&residentFrames.get(job);
+    if(resident){
+      if(!sheet)return;
+      const frame=opts.reducedMotion?0:Math.floor(opts.timeMs%resident.period/resident.period*8);
+      // The original sheets have 144px cells, seven transparent pixels below the heels.
+      const cell=sheet.height, rendered=70;
+      g.drawImage(sheet,cell*frame,0,cell,cell,center-rendered/2,base-Math.round(rendered*137/144),rendered,rendered);
+    }else drawActor(g,job,center,base,opts);
     const size=Math.round(side*scale);
     const footX=Math.round(x+camera.x*d),footY=Math.round(y+camera.y*d);
-    c.drawImage(buffer,footX-Math.round(center*size/side),footY-Math.round(base*size/side),size,size);
+    const sx=Math.round(center*size/side),sy=Math.round(base*size/side);
+    const sh=shadowBuffer.getContext('2d');sh.clearRect(0,0,side,side);sh.drawImage(buffer,0,0);
+    sh.globalCompositeOperation='source-in';sh.fillStyle='#283040';sh.fillRect(0,0,side,side);sh.globalCompositeOperation='source-over';
+    // Project the actual silhouette through the feet onto the isometric floor.
+    c.save();c.translate(footX,footY);c.transform(1,0,-opts.light,-.16,0,0);
+    c.globalAlpha=.39;c.drawImage(shadowBuffer,-sx,-sy,size,size);c.restore();
+    oval(c,'rgba(24,27,38,.38)',footX,footY,Math.round(8*scale),2);
+    oval(c,'rgba(25,26,36,.26)',footX,footY,Math.round(5*scale),1);
+    c.drawImage(buffer,footX-sx,footY-sy,size,size);
+  }
+  // Each work station belongs to one person. Its foot lands just in front of theirs
+  // so a counter or tool can overlap the figure's hem while its face stays clear.
+  const stationSizes=[43,41,32,31,44,28,33,30,36,27,36,30,28];
+  function station(c,site,horizon,camera) {
+    const sheet=residentFrames.get('stations');
+    if(!sheet)return;
+    const n=sites.indexOf(site),who=residents[site.id];
+    const y=who.y+8,depth=groundDepth(y,horizon);
+    const size=Math.round(stationSizes[n]*(.82+.24*depth));
+    const x=Math.round(who.x+(n%3===1?1:-1)*(size*.47+2)+camera.x*depth);
+    const foot=Math.round(y+camera.y*depth);
+    oval(c,'rgba(30,29,40,.28)',x+Math.round(who.light*4),foot+1,Math.round(size*.41),3);
+    c.drawImage(sheet,n%4*128,Math.floor(n/4)*128,128,128,
+      x-Math.round(size/2),foot-Math.round(size*122/128),size,size);
   }
   function drawActor(ctx,job,x,y,opts) {window.CaladorActors.draw(ctx,job,x,y,opts);}
   function path(c,a,b,color,step=3) {
@@ -615,7 +695,52 @@
     poly(c,'#d5c994',[[x,y-9],[x+2,y],[x,y-1],[x-2,y]]);
     c.font='7px Georgia, serif';c.fillStyle='#d5c994';c.textAlign='center';c.fillText('N',x,y-12);
   }
-  let atlas=null, continent=null, atlasRequest=null;
+  let atlas=null, continent=null, atlasRequest=null, reliefMap=null,reliefSource=null;
+  function relief(sourceImage){
+    if(reliefMap && reliefSource===sourceImage)return reliefMap;
+    // A directional emboss follows the actual mountain faces, roofs and coast.
+    // Canvas compositing works with local-file assets without sampling pixel data.
+    const shaded=surface(W,H),g=shaded.getContext('2d');
+    g.imageSmoothingEnabled=false;g.drawImage(sourceImage,0,0,W,H);
+    const relief=surface(W,H),e=relief.getContext('2d');
+    if('filter' in e){
+      e.imageSmoothingEnabled=false;
+      e.filter='grayscale(1)';e.drawImage(shaded,0,0);
+      e.filter='grayscale(1) invert(1)';e.globalAlpha=.5;
+      e.drawImage(shaded,1,1,W-1,H-1,0,0,W-1,H-1);
+      g.save();g.globalCompositeOperation='overlay';g.globalAlpha=.87;
+      g.drawImage(relief,0,0,W-1,H-1,0,0,W-1,H-1);g.restore();
+    }
+    reliefSource=sourceImage;reliefMap=shaded;return shaded;
+  }
+  function locationCrest(c,node,x,y,current){
+    // The top and lit/shaded side faces occupy different pixels as the map
+    // pieces grow toward the near edge. All pieces share their original anchors.
+    const size=node.my<79?3:node.my<145?4:5;
+    const color=current?'#f6d48a':node.color,lit=current?'#fff0ba':mix(node.color,'#fff3d2',.38);
+    const dark=current?'#866540':mix(node.color,'#403e46',.53);
+    const ink='#323c40';
+    c.save();c.translate(x,y);c.scale(size/5,size/5);
+    if(['barracks','holy','throne'].includes(node.id)){
+      poly(c,ink,[[-6,2],[-6,-5],[-4,-5],[-4,-3],[-2,-3],[-2,-6],[0,-6],[0,-3],[2,-3],[2,-6],[5,-7],[5,2],[0,5]]);
+      poly(c,color,[[-5,-3],[-3,-2],[0,-3],[0,3],[-5,1]]);
+      poly(c,dark,[[0,-3],[4,-5],[4,1],[0,3]]);rect(c,ink,-3,0,1,2);
+    }else if(['forest','shrine','graveyard'].includes(node.id)){
+      poly(c,ink,[[0,-8],[5,-2],[4,-1],[6,1],[2,2],[1,5],[-1,5],[-2,2],[-6,1],[-4,-2]]);
+      poly(c,lit,[[0,-6],[0,1],[-4,0]]);poly(c,dark,[[0,-6],[4,0],[0,2]]);
+      rect(c,'#ccaf7e',-1,2,2,3);
+    }else if(['academy','archive','hideout'].includes(node.id)){
+      poly(c,ink,[[-7,-4],[-3,-4],[0,-2],[3,-4],[6,-4],[6,2],[0,5],[-6,2]]);
+      poly(c,lit,[[-5,-3],[-2,-3],[0,-1],[0,3],[-5,1]]);
+      poly(c,dark,[[0,-1],[4,-3],[5,-3],[5,1],[0,3]]);
+    }else{
+      poly(c,ink,[[0,-7],[6,-1],[5,2],[0,5],[-5,2],[-6,-1]]);
+      poly(c,lit,[[0,-5],[0,3],[-4,-1]]);
+      poly(c,dark,[[0,-5],[4,-1],[0,3]]);
+      rect(c,color,0,-4,1,4);
+    }
+    c.restore();
+  }
   function loadContinent(){
     if(!atlasRequest)atlasRequest=new Promise(resolve=>{
       const img=new Image();
@@ -627,7 +752,7 @@
   }
   function atlasView(c,site,highlight){
     if(!continent && !atlas)atlas=atlasBase();
-    c.drawImage(continent||atlas,0,0,W,H);
+    c.drawImage(relief(continent||atlas),0,0,W,H);
     const veil=c.createLinearGradient(0,0,0,H);
     veil.addColorStop(0,'rgba(184,202,198,.22)');
     veil.addColorStop(.35,'rgba(57,77,73,.12)');
@@ -642,9 +767,7 @@
       if(focused){oval(c,'#baa46b',x,y,6,2);oval(c,'#586256',x,y,4,1);}
       line(c,'#283337',x+1,y-height,x+1,y);line(c,'#dac398',x,y-height,x,y);
       const top=y-height;
-      poly(c,'#2c3739',[[x,top-4],[x+5,top],[x,top+4],[x-5,top]]);
-      poly(c,current?'#ffeab0':node.color,[[x,top-3],[x,top+2],[x-3,top]]);
-      poly(c,current?'#b98655':mix(node.color,'#30383c',.47),[[x,top-3],[x+4,top],[x,top+2]]);
+      locationCrest(c,node,x,top,current);
       const width=Math.ceil(c.measureText(node.name).width)+6;
       rect(c,current?'#3a4b47':'rgba(36,56,57,.9)',node.mx-width/2,node.my+6,width,12);
       c.fillStyle=current?'#ffe7af':'#ebe6d2';c.fillText(node.name,node.mx,node.my+12);
@@ -657,10 +780,11 @@
     canvas.width=W;canvas.height=H;canvas.style.imageRendering='pixelated';
     canvas.tabIndex=0; canvas.setAttribute('role','button');canvas.style.cursor='pointer';
     const motion=window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    const actorBuffer=surface(112,112),camera={x:0,y:0};
+    const actorBuffer=surface(112,112),shadowBuffer=surface(112,112),camera={x:0,y:0};
     let aimX=0,aimY=0,hovering=false,previousMs=0,entryStart=null;
+    let hoverResident=false,focused=false,artTicket=0;
     const entryDuration=940;
-    function label(){canvas.setAttribute('aria-label',map?'대륙 지도. 방향키로 거점을 선택하고 Enter로 이동합니다. Escape로 닫습니다.':site.name+'. 선택하면 거점 활동을 엽니다. M 키로 대륙 지도를 열 수 있습니다.');}
+    function label(){const who=residents[site.id];canvas.setAttribute('aria-label',map?'대륙 지도. 방향키로 거점을 선택하고 Enter로 이동합니다. Escape로 닫습니다.':site.name+'. '+who.role+' '+who.name+'에게 말을 걸려면 Enter 키를 누르세요. M 키로 대륙 지도를 엽니다.');}
     function paint(ms=performance.now()){
       c.imageSmoothingEnabled=false;
       if(map){atlasView(c,site,highlight);return;}
@@ -676,18 +800,19 @@
       previousMs=ms;
       const scene=depthScene(site), horizon=scene.profile.horizon;
       paintDepthGround(c,scene,camera);
-      const teacher=['fort','basilica','war'].includes(site.kind)?'knight':(site.kind==='forest'?'spirit':site.kind==='rift'?'warlock':'mage');
+      const resident=residents[site.id],light=resident.light;
       // Geometric feet and cast shadows share the same ground transform; figures are
       // sorted back to front and shrink towards the vanishing line.
-      depthActor(c,actorBuffer,teacher,306,161,horizon,camera,{facing:'left',pose:'idle',timeMs:t*1000+710,reducedMotion:reduced,spiritGrade:0});
+      depthActor(c,actorBuffer,shadowBuffer,site.id,resident.x,resident.y,horizon,camera,{resident,light,timeMs:t*1000,reducedMotion:reduced});
+      station(c,site,horizon,camera);
       const progress=entryStart===null?1:Math.max(0,Math.min(1,(ms-entryStart)/entryDuration));
       const walking=progress<1;
       if(!walking)entryStart=null;
       // Two full gait cycles plant four feet along the diagonal path into the square.
       const approach=1-progress;
-      depthActor(c,actorBuffer,job,206-approach*36,198-approach*10,horizon,camera,{
+      depthActor(c,actorBuffer,shadowBuffer,job,206-approach*36,198-approach*10,horizon,camera,{
         facing:'right',pose:walking?'walk':'idle',frame:walking?(progress*2)%1:undefined,
-        timeMs:t*1000,reducedMotion:reduced,spiritGrade
+        timeMs:t*1000,reducedMotion:reduced,spiritGrade,shadow:false,light
       },1.2);
       for(let i=0;i<12;i++){
         const depth=.18+i*.06;
@@ -697,18 +822,30 @@
         rect(c,i%2?site.color:'#f7dfa2',x,y,1,1);
       }
       c.drawImage(scene.near,Math.round(camera.x*1.35)-bleed,Math.round(camera.y*1.35)-bleed);
+      if((hoverResident||focused) && residentFrames.has(site.id)){
+        const depth=groundDepth(resident.y,horizon);
+        const x=Math.round(resident.x+camera.x*depth),y=Math.round(resident.y+camera.y*depth-65*(.63+.64*depth));
+        const caption=resident.role+' '+resident.name;
+        c.save();c.font='bold 9px "Malgun Gothic",sans-serif';c.textAlign='center';c.textBaseline='middle';
+        const width=Math.ceil(c.measureText(caption).width)+12;
+        rect(c,'rgba(25,31,37,.94)',x-width/2,y-8,width,13);
+        rect(c,'#b89c6b',x-width/2+2,y-8,width-4,1);
+        c.fillStyle='#fff1d1';c.fillText(caption,x,y-1);c.restore();
+      }
     }
     function requestArtwork(){
+      const ticket=++artTicket;
       if(map) {
         if(!continent)loadContinent().then(img=>{if(img&&!disposed&&map)paint();});
         return;
       }
-      const id=site.id;
-      if(nativeHubArt.has(id)||!window.CaladorScenery)return;
-      window.CaladorScenery.load(hubZones[id]).then(img=>{
-        if(!img)return;
-        nativeHubArt.set(id,img);
-        if(!disposed&&!map&&site.id===id)paint();
+      const id=site.id,kind=job;
+      const redrawWhenReady=img=>{if(img && ticket===artTicket && !disposed && !map && site.id===id && job===kind)paint();};
+      for(const key of [id,'stations'])if(!residentFrames.has(key))loadResident(key).then(redrawWhenReady);
+      if(window.CaladorActors?.load && !window.CaladorActors.ready?.(kind))window.CaladorActors.load(kind).then(redrawWhenReady);
+      if(!nativeHubArt.has(id) && window.CaladorScenery)window.CaladorScenery.load(hubZones[id]).then(img=>{
+        if(img)nativeHubArt.set(id,img);
+        redrawWhenReady(img);
       });
     }
     function loop(ms){
@@ -721,7 +858,7 @@
     function setMap(value){
       map=Boolean(value);canvas.dataset.atlas=String(map);highlight=site.id;
       if(map)entryStart=null;
-      hovering=false;camera.x=0;camera.y=0;previousMs=performance.now();
+      hovering=false;hoverResident=false;camera.x=0;camera.y=0;previousMs=performance.now();
       label();paint();requestArtwork();startLoop();
     }
     function setSite(id){
@@ -738,7 +875,7 @@
       for(const s of sites){
         const dx=Math.abs(x-s.mx),dy=y-s.my;
         const labelWidth=Math.max(13,s.name.length*4.4);
-        if((dx<=labelWidth && dy>=5 && dy<=20)||Math.hypot(dx,dy)<12){
+        if((dx<=labelWidth && dy>=5 && dy<=20)||(dx<=8 && dy>=-18 && dy<=2)||Math.hypot(dx,dy)<12){
           const d=Math.hypot(dx,dy-5);if(d<dist){dist=d;best=s;}
         }
       }
@@ -750,14 +887,22 @@
     }
     function hover(e){
       if(map){const node=hit(e);if(node && node.id!==highlight){highlight=node.id;paint();}return;}
-      if(motion?.matches || e.pointerType==='touch')return;
+      if(e.pointerType==='touch')return;
       const bounds=canvas.getBoundingClientRect();
       if(!bounds.width || !bounds.height)return;
+      const resident=residents[site.id],depth=groundDepth(resident.y,depthProfiles[site.id].horizon);
+      const x=(e.clientX-bounds.left)*W/bounds.width-resident.x-camera.x*depth;
+      const y=(e.clientY-bounds.top)*H/bounds.height-resident.y-camera.y*depth;
+      const near=Math.abs(x)<=23 && y>=-64 && y<=6;
+      if(near!==hoverResident){hoverResident=near;paint();}
+      if(motion?.matches)return;
       hovering=true;
       aimX=(.5-(e.clientX-bounds.left)/bounds.width)*14;
       aimY=(.5-(e.clientY-bounds.top)/bounds.height)*7;
     }
-    function leave(){hovering=false;}
+    function leave(){hovering=false;if(hoverResident){hoverResident=false;paint();}}
+    function focus(){focused=canvas.matches(':focus-visible');paint();}
+    function blur(){focused=false;paint();}
     function keyboard(e){
       if((e.key==='m'||e.key==='M') && !e.altKey && !e.ctrlKey){e.preventDefault();setMap(!map);return;}
       if(!map){if(e.key==='Enter'||e.key===' '){e.preventDefault();options.onInteract?.(site.id);}return;}
@@ -775,6 +920,7 @@
     }
     function resume(){paint();startLoop();}
     canvas.addEventListener('click',pointer);canvas.addEventListener('pointermove',hover);canvas.addEventListener('pointerleave',leave);canvas.addEventListener('keydown',keyboard);
+    canvas.addEventListener('focus',focus);canvas.addEventListener('blur',blur);
     document.addEventListener('visibilitychange',resume);motion?.addEventListener?.('change',resume);
     const observer=window.IntersectionObserver ? new IntersectionObserver(entries=>{
       visible=entries[0]?.isIntersecting??false;startLoop();
@@ -783,10 +929,10 @@
     label();paint();requestArtwork();startLoop();
     return {
       setMap,setSite,
-      setJob(id,grade){job=id;spiritGrade=grade;paint();},
+      setJob(id,grade){const changed=job!==id;job=id;spiritGrade=grade;paint();if(changed)requestArtwork();},
       get site(){return site.id;},get isMap(){return map;},
-      destroy(){disposed=true;stopLoop();observer?.disconnect();canvas.removeEventListener('click',pointer);canvas.removeEventListener('pointermove',hover);canvas.removeEventListener('pointerleave',leave);canvas.removeEventListener('keydown',keyboard);document.removeEventListener('visibilitychange',resume);motion?.removeEventListener?.('change',resume);}
+      destroy(){disposed=true;stopLoop();observer?.disconnect();canvas.removeEventListener('click',pointer);canvas.removeEventListener('focus',focus);canvas.removeEventListener('blur',blur);canvas.removeEventListener('pointermove',hover);canvas.removeEventListener('pointerleave',leave);canvas.removeEventListener('keydown',keyboard);document.removeEventListener('visibilitychange',resume);motion?.removeEventListener?.('change',resume);}
     };
   }
-  window.CaladorField=Object.freeze({sites:Object.freeze(sites),mount,paintLandscape,drawActor,width:W,height:H});
+  window.CaladorField=Object.freeze({sites:Object.freeze(sites),residents,loadResident,mount,paintLandscape,drawActor,width:W,height:H});
 })();
